@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  aureon-postgres:
+    image: postgres:16-alpine
+    container_name: aureon-postgres
+    environment:
+      POSTGRES_DB: aureon_db
+      POSTGRES_USER: aureon_user
+      POSTGRES_PASSWORD: aureon_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aureon_user -d aureon_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

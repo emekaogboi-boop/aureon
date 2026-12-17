@@ -1,0 +1,17 @@
+# Aureon
+
+git ignore
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.DS_Store
+dist/
+build/
+*.egg-info/
+.env
+data/
+*.db
+*.log
+.idea/
+.vscode/

@@ -1,0 +1,19 @@
+{
+  "platform_name": "Aureon",
+  "execution_mode": "DEMO",
+  "allow_live_trading": false,
+  "symbol": "XAUUSD",
+  "bias_tf": "M15",
+  "setup_tf": "M5",
+  "refinement_tf": "M1",
+  "risk_per_trade_pct": 0.25,
+  "daily_loss_limit_pct": 1.0,
+  "max_drawdown_pct": 5.0,
+  "max_open_positions": 1,
+  "max_trades_per_day": 5,
+  "consecutive_loss_pause": 3,
+  "target_rr": 2.0,
+  "max_spread_points": 35,
+  "session_start_utc": "07:00",
+  "session_end_utc": "17:00"
+}

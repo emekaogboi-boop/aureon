@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aureon"
+version = "0.1.0"
+description = "Aureon Algorithmic Trading & Intelligence Engine"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "pydantic>=2.0",
+    "sqlalchemy>=2.0",
+    "polars",
+    "pyarrow",
+    "fastapi",
+    "uvicorn",
+    "pytest",
+    "psycopg[binary]>=3.0"
+]
+
+[tool.pytest.ini_options]
+minversion = "6.0"
+addopts = "-ra -q"
+testpaths = [
+    "backend/tests",
+    "shared/strategy-config",
+    "shared/schemas"
+]
+asyncio_mode = "auto"
