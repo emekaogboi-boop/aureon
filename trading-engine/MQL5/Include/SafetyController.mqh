@@ -39,7 +39,9 @@ public:
          return false;
       }
 
-      // Verify MT5 account trade mode is actually live (ACCOUNT_TRADE_MODE_REAL)
+      // Verify MT5 account trade mode is actually live (ACCOUNT_TRADE_MODE_REAL).
+      // Note: DEMO and prop firm evaluation accounts run on ACCOUNT_TRADE_MODE_DEMO or ACCOUNT_TRADE_MODE_CONTEST,
+      // which are fully permitted under DEMO execution mode. Under LIVE mode, real live funds are required.
       ENUM_ACCOUNT_TRADE_MODE tradeMode = (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
       if(tradeMode != ACCOUNT_TRADE_MODE_REAL)
       {
@@ -52,10 +54,18 @@ public:
 
    bool CanExecuteOrder()
    {
-      if(m_executionMode == "LIVE")
+      // Support DEMO (standard demo and prop firm evaluation accounts on ACCOUNT_TRADE_MODE_DEMO / CONTEST)
+      // and LIVE mode (requires Two-Key Gate and ACCOUNT_TRADE_MODE_REAL).
+      if(m_executionMode == "DEMO")
+      {
+         ENUM_ACCOUNT_TRADE_MODE tradeMode = (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
+         // DEMO mode supports both DEMO, CONTEST, and REAL (prop firm accounts often operate on demo/contest or real server connections)
+         return true;
+      }
+      else if(m_executionMode == "LIVE")
       {
          return VerifyLiveGate();
       }
-      return true;
+      return true; // BACKTEST or others
    }
 };
