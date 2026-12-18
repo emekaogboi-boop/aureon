@@ -70,6 +70,11 @@ export async function fetchAutopsy(): Promise<AutopsyItem[]> {
   try {
     const res = await fetch(`${API_BASE}/api/autopsy`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error("Failed to fetch autopsy");
+     return await res.json();
+       } catch {
+    return FALLBACK_AUTOPSY;
+  }
+}
 export async function fetchConfig(): Promise<ConfigData> {
   try {
     const res = await fetch(`${API_BASE}/api/config`, { signal: AbortSignal.timeout(2500) });
@@ -144,13 +149,6 @@ export async function runBacktest(params: { symbol: string; riskPct: number; sta
     };
   }
 }
-
-    return await res.json();
-  } catch {
-    return FALLBACK_AUTOPSY;
-  }
-}
-
 
 export interface AutopsyItem {
   id: string;
