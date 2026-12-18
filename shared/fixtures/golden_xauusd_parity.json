@@ -1,0 +1,192 @@
+{
+  "symbol": "XAUUSD",
+  "generated_at_utc": "2026-12-18T00:08:05.004814+00:00",
+  "total_m1_bars": 500,
+  "total_m5_bars": 100,
+  "total_m15_bars": 33,
+  "sample_m15_bias": "NEUTRAL",
+  "detected_fvgs_count": 48,
+  "detected_fvgs": [
+    {
+      "direction": "BULLISH",
+      "top": 2355.6,
+      "bottom": 2329.6,
+      "midpoint": 2342.6,
+      "created_at_utc": "2026-06-01T07:15:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2384.2,
+      "bottom": 2358.2,
+      "midpoint": 2371.2,
+      "created_at_utc": "2026-06-01T07:25:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2412.7999999999997,
+      "bottom": 2386.7999999999997,
+      "midpoint": 2399.7999999999997,
+      "created_at_utc": "2026-06-01T07:35:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2441.3999999999996,
+      "bottom": 2415.3999999999996,
+      "midpoint": 2428.3999999999996,
+      "created_at_utc": "2026-06-01T07:45:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2469.9999999999995,
+      "bottom": 2443.9999999999995,
+      "midpoint": 2456.9999999999995,
+      "created_at_utc": "2026-06-01T07:55:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2498.5999999999995,
+      "bottom": 2472.5999999999995,
+      "midpoint": 2485.5999999999995,
+      "created_at_utc": "2026-06-01T08:05:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2527.1999999999994,
+      "bottom": 2501.1999999999994,
+      "midpoint": 2514.1999999999994,
+      "created_at_utc": "2026-06-01T08:15:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2555.7999999999993,
+      "bottom": 2529.7999999999993,
+      "midpoint": 2542.7999999999993,
+      "created_at_utc": "2026-06-01T08:25:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2584.399999999999,
+      "bottom": 2558.399999999999,
+      "midpoint": 2571.399999999999,
+      "created_at_utc": "2026-06-01T08:35:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2612.999999999999,
+      "bottom": 2586.999999999999,
+      "midpoint": 2599.999999999999,
+      "created_at_utc": "2026-06-01T08:45:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2641.599999999999,
+      "bottom": 2615.599999999999,
+      "midpoint": 2628.599999999999,
+      "created_at_utc": "2026-06-01T08:55:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2670.199999999999,
+      "bottom": 2644.199999999999,
+      "midpoint": 2657.199999999999,
+      "created_at_utc": "2026-06-01T09:05:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2698.799999999999,
+      "bottom": 2672.799999999999,
+      "midpoint": 2685.799999999999,
+      "created_at_utc": "2026-06-01T09:15:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2727.3999999999987,
+      "bottom": 2701.3999999999987,
+      "midpoint": 2714.3999999999987,
+      "created_at_utc": "2026-06-01T09:25:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2755.9999999999986,
+      "bottom": 2729.9999999999986,
+      "midpoint": 2742.9999999999986,
+      "created_at_utc": "2026-06-01T09:35:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2784.5999999999985,
+      "bottom": 2758.5999999999985,
+      "midpoint": 2771.5999999999985,
+      "created_at_utc": "2026-06-01T09:45:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2813.1999999999985,
+      "bottom": 2787.1999999999985,
+      "midpoint": 2800.1999999999985,
+      "created_at_utc": "2026-06-01T09:55:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2841.7999999999984,
+      "bottom": 2815.7999999999984,
+      "midpoint": 2828.7999999999984,
+      "created_at_utc": "2026-06-01T10:05:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2870.3999999999983,
+      "bottom": 2844.3999999999983,
+      "midpoint": 2857.3999999999983,
+      "created_at_utc": "2026-06-01T10:15:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    },
+    {
+      "direction": "BULLISH",
+      "top": 2898.999999999998,
+      "bottom": 2872.999999999998,
+      "midpoint": 2885.999999999998,
+      "created_at_utc": "2026-06-01T10:25:00Z",
+      "state": "DETECTED",
+      "timeframe": "M5"
+    }
+  ],
+  "autopsy_sample": []
+}

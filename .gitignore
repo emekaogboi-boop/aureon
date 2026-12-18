@@ -15,3 +15,7 @@ data/
 *.log
 .idea/
 .vscode/
+.cline/
+.clinerules
+.clineignore
+SPEC.md

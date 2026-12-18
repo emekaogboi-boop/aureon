@@ -3,7 +3,9 @@ import glob
 import json
 import hashlib
 from datetime import datetime, timezone
+from typing import Dict, Any
 import polars as pl
+
 
 PARQUET_BASE_DIR = "data/parquet"
 MANIFEST_DIR = "data/manifests"
