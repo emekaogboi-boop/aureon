@@ -29,3 +29,5 @@ data/parquet/
 data/parquet_backup/
 *.jsonl
 *.ex5
+
+.env.supabase

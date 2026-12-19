@@ -1,5 +1,7 @@
 ﻿import json
 import os
+import shutil
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +19,7 @@ SYMBOL = os.getenv("AUREON_SYMBOL", "XAUUSDm")
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 
+
 def find_autopsy_file() -> Path | None:
     appdata = os.getenv("APPDATA", "")
     if not appdata:
@@ -28,6 +31,7 @@ def find_autopsy_file() -> Path | None:
     if not candidates:
         return None
     return max(candidates, key=lambda p: p.stat().st_mtime)
+
 
 def supabase_request(method: str, path: str, payload: dict | list, prefer: str = "return=minimal") -> None:
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
@@ -42,6 +46,7 @@ def supabase_request(method: str, path: str, payload: dict | list, prefer: str =
     with urllib.request.urlopen(req, timeout=10) as resp:
         resp.read()
 
+
 def strategy_from_comment(comment: str) -> str:
     upper = (comment or "").upper()
     if "STRAT_02" in upper:
@@ -49,6 +54,29 @@ def strategy_from_comment(comment: str) -> str:
     if "STRAT_03" in upper:
         return "STRAT_03_BREAKER_BLOCK"
     return "STRAT_01_LIQUIDITY_CHOCH_FVG"
+
+
+def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
+    try:
+        size = autopsy_path.stat().st_size
+        if size < autopsy_offset:
+            autopsy_offset = 0
+        if size == autopsy_offset:
+            return [], autopsy_offset
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl") as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            shutil.copyfile(autopsy_path, tmp_path)
+            with tmp_path.open("r", encoding="utf-8", errors="ignore") as f:
+                f.seek(autopsy_offset)
+                new_lines = f.readlines()
+                new_offset = f.tell()
+            return new_lines, new_offset
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    except PermissionError:
+        return [], autopsy_offset
+
 
 def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object, autopsy_offset: int) -> tuple[float, float, object, int]:
     now_utc = datetime.now(timezone.utc)
@@ -145,13 +173,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
 
     autopsy_path = find_autopsy_file()
     if autopsy_path is not None and autopsy_path.exists():
-        size = autopsy_path.stat().st_size
-        if size < autopsy_offset:
-            autopsy_offset = 0
-        with autopsy_path.open("r", encoding="utf-8", errors="ignore") as f:
-            f.seek(autopsy_offset)
-            new_lines = f.readlines()
-            autopsy_offset = f.tell()
+        new_lines, autopsy_offset = read_autopsy_lines_shared(autopsy_path, autopsy_offset)
         events = []
         for raw in new_lines[-50:]:
             raw = raw.strip()
@@ -174,6 +196,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
 
     return peak_equity, day_start_equity, current_day, autopsy_offset
 
+
 def main() -> None:
     print(f"[{datetime.now(timezone.utc).isoformat()}] Starting Aureon MT5 -> Supabase telemetry bridge for {SYMBOL}...")
     peak_equity = 0.0
@@ -190,6 +213,7 @@ def main() -> None:
         except (urllib.error.URLError, RuntimeError, OSError) as exc:
             print(f"[{datetime.now(timezone.utc).isoformat()}] Sync warning: {exc}")
         time.sleep(POLL_INTERVAL_SEC)
+
 
 if __name__ == "__main__":
     main()
