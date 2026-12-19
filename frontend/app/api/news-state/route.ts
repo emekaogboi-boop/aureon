@@ -14,7 +14,7 @@ export async function GET() {
 
   for (const url of FEED_URLS) {
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "AureonDashboard/2.4" }, cache: "no-store" });
+      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) { rawItems.push(...data); fetchOk = true; }

@@ -207,6 +207,8 @@ export default function MobileBotTelemetryPage() {
           </div>
         </div>
 
+        <NewsAndInstrumentsPanel trades={trades} />
+
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between mb-3"><h2 className="text-sm font-bold uppercase tracking-wide">Recent Trade Journal ({trades.length})</h2>{isLive && <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#DC2626]/10 text-[#DC2626]">Live Capital</span>}</div>
           {trades.length === 0 ? <p className="text-xs text-slate-500">No executed trades recorded yet.</p> : (
@@ -225,7 +227,6 @@ export default function MobileBotTelemetryPage() {
         </div>
       </div>
     
-        <NewsAndInstrumentsPanel trades={trades} />
       </div>
   );
 }

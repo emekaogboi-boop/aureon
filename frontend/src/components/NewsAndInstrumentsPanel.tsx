@@ -76,7 +76,7 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
           </div>
           <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
             <span className="text-[11px] text-[#64748B] block">Guard Status</span>
-            <span className={`font-bold ${entryBlocked ? "text-[#DC2626]" : "text-[#16A34A]"}`}>{news?.reason ?? "CHECKING"}</span>
+            <span className={`font-bold block truncate text-[11px] ${entryBlocked ? "text-[#DC2626]" : "text-[#16A34A]"}`}>{news?.reason ?? "CHECKING"}</span>
           </div>
         </div>
         {news?.next_event ? (
@@ -112,7 +112,7 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
                   <span className="text-[11px] font-mono text-[#64748B]">({inst.broker})</span>
                   <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#1D4ED8] text-[10px] font-bold">{inst.cls}</span>
                 </div>
-                <p className="text-[11px] text-[#64748B] mt-0.5">{inst.sched} ? Spread Cap {inst.cap} ? Open: {inst.open}</p>
+                <p className="text-[11px] text-[#64748B] mt-0.5">{inst.sched} &bull; Spread Cap {inst.cap} &bull; Open: {inst.open}</p>
               </div>
               <span className={`inline-flex items-center space-x-1 font-bold text-[11px] ${entryBlocked ? "text-[#DC2626]" : "text-[#16A34A]"}`}>
                 {entryBlocked ? <ShieldAlert className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
