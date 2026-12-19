@@ -246,6 +246,18 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "last_heartbeat_utc": now_utc.isoformat(),
     }
     supabase_request("PATCH", "bot_status?id=eq.aureon_xauusd_primary", status_payload)
+    try:
+        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
+            "strategy_id": "NEWS_GUARD_STATE",
+            "display_name": json.dumps(news_state),
+            "enabled": not bool(news_state.get("entry_blocked", False)),
+            "risk_per_trade_pct": 0.0,
+            "max_trades_per_day": 0,
+            "max_spread_points": 0,
+            "updated_at_utc": now_utc.isoformat(),
+        }], prefer="resolution=merge-duplicates,return=minimal")
+    except Exception:
+        pass
 
     if files_dir is not None:
         autopsy_path = files_dir / "aureon_autopsy.jsonl"

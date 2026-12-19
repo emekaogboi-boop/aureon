@@ -86,7 +86,7 @@ export async function fetchBotTelemetry(): Promise<{
         headers: supabaseHeaders(),
         cache: "no-store",
       }),
-      fetch(`${SUPABASE_URL}/rest/v1/strategy_controls?select=*&order=strategy_id.asc`, {
+      fetch(`${SUPABASE_URL}/rest/v1/strategy_controls?strategy_id=like.STRAT_*&select=*&order=strategy_id.asc`, {
         headers: supabaseHeaders(),
         cache: "no-store",
       }),
