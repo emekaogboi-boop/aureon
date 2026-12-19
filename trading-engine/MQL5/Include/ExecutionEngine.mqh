@@ -1,10 +1,8 @@
-//+------------------------------------------------------------------+
 //|                                             ExecutionEngine.mqh  |
 //|                        Aureon Phase 5 - MetaTrader 5 Expert Advisor|
 //|                                 CTrade Wrapper & Magic Number    |
-//+------------------------------------------------------------------+
 #property copyright "Aureon"
-#property link      "https://github.com/aureon/aureon"
+#property link      "https://github.com"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -36,13 +34,51 @@ public:
       return m_trade.Sell(volume, symbol, price, sl, tp, comment);
    }
 
-   uint GetResultRetcode()
+   int CloseAllForSymbol(string symbol, int maxRetries = 3)
    {
-      return m_trade.ResultRetcode();
+      int closed = 0;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         string pSym = PositionGetSymbol(i);
+         if(pSym != symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != m_magicNumber)
+            continue;
+         ulong ticket = (ulong)PositionGetInteger(POSITION_TICKET);
+         for(int attempt = 0; attempt < maxRetries; attempt++)
+         {
+            if(m_trade.PositionClose(ticket, m_deviation))
+            {
+               closed++;
+               break;
+            }
+            Sleep(100);
+         }
+      }
+      return closed;
    }
 
-   string GetResultRetcodeDescription()
+   int CancelPendingForSymbol(string symbol, int maxRetries = 3)
    {
-      return m_trade.ResultRetcodeDescription();
+      int cancelled = 0;
+      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = OrderGetTicket(i);
+         if(ticket == 0)
+            continue;
+         if(OrderGetString(ORDER_SYMBOL) != symbol || (ulong)OrderGetInteger(ORDER_MAGIC) != m_magicNumber)
+            continue;
+         for(int attempt = 0; attempt < maxRetries; attempt++)
+         {
+            if(m_trade.OrderDelete(ticket))
+            {
+               cancelled++;
+               break;
+            }
+            Sleep(100);
+         }
+      }
+      return cancelled;
    }
+
+   uint GetResultRetcode() { return m_trade.ResultRetcode(); }
+   string GetResultRetcodeDescription() { return m_trade.ResultRetcodeDescription(); }
 };

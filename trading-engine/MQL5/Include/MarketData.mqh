@@ -1,8 +1,3 @@
-//+------------------------------------------------------------------+
-//|                                                 MarketData.mqh   |
-//|                        Aureon Phase 5 - MetaTrader 5 Expert Advisor|
-//|                                    Zero Look-Ahead & UTC Strict    |
-//+------------------------------------------------------------------+
 #property copyright "Aureon"
 #property link      "https://github.com/aureon/aureon"
 #property strict
@@ -24,16 +19,20 @@ public:
       m_endMinutes = endHour * 60;
    }
 
-   datetime GetCurrentUTCTime()
+   bool IsCryptoSymbol()
    {
-      return TimeGMT();
+      string u = m_symbol;
+      StringToUpper(u);
+      return (StringFind(u, "BTC") >= 0 || StringFind(u, "ETH") >= 0 || StringFind(u, "SOL") >= 0);
    }
+
+   datetime GetCurrentUTCTime() { return TimeGMT(); }
 
    bool IsWithinSession(datetime utcTime)
    {
       MqlDateTime dt;
       TimeToStruct(utcTime, dt);
-      if(dt.day_of_week == 0 || dt.day_of_week == 6) return false;
+      if(!IsCryptoSymbol() && (dt.day_of_week == 0 || dt.day_of_week == 6)) return false;
       int totalMinutes = dt.hour * 60 + dt.min;
       return (totalMinutes >= m_startMinutes && totalMinutes < m_endMinutes);
    }
@@ -49,8 +48,7 @@ public:
 
    double GetBid(int shift)
    {
-      MqlRates rates[];
-      ArraySetAsSeries(rates, true);
+      MqlRates rates[]; ArraySetAsSeries(rates, true);
       if(CopyRates(m_symbol, m_timeframe, shift, 1, rates) <= 0) return 0.0;
       return rates[0].close;
    }
@@ -60,7 +58,6 @@ public:
       double bid = GetBid(shift);
       int spreadPoints = GetSpreadPoints();
       double point = SymbolInfoDouble(m_symbol, SYMBOL_POINT);
-      if(point == 0.0) return bid;
-      return bid + (spreadPoints * point);
+      return (point == 0.0) ? bid : bid + (spreadPoints * point);
    }
 };

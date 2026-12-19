@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.10"
+#property version   "2.30"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -13,6 +13,7 @@
 #include "..\Include\SafetyController.mqh"
 #include "..\Include\BreakRetest.mqh"
 #include "..\Include\BreakerBlock.mqh"
+#include "..\Include\NewsGuard.mqh"
 
 input group "=== Aureon Multi-Strategy Configuration ==="
 input string   InpSymbol              = "XAUUSDm";
@@ -40,16 +41,21 @@ input int      InpMaxTradesPerDay    = 15;
 input int      InpConsecutiveLoss    = 3;
 input double   InpTargetRR           = 2.0;
 input int      InpMaxSpreadPoints    = 500;
-input double   InpMaxSpreadS2S3Price = 0.300;
+input double   maxSp23 = 0.300;
+input int      InpMaxSpreadCryptoPts = 5000;
+input double   InpMaxSpreadCryptoS23 = 50.00;
 input int      InpSwingLeft          = 2;
 input int      InpSwingRight         = 2;
 input double   InpDisplacementMult   = 1.5;
+input bool     InpEnableNewsGuard    = true;
+input int      InpNewsPreMinutes     = 5;
+input int      InpNewsPostMinutes    = 5;
 input ulong    InpMagicNumber        = 20261218;
 
 CMarketData *g_marketData=NULL; CMarketStructure *g_marketStructure=NULL; CFVGDetector *g_fvgDetector=NULL;
 CFVGManager *g_fvgManager=NULL; CRiskManager *g_riskStrat01=NULL; CRiskManager *g_riskStrat02=NULL;
 CRiskManager *g_riskStrat03=NULL; CExecutionEngine *g_executionEngine=NULL; CSafetyController *g_safetyController=NULL;
-CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CTrade g_posModTrade;
+CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CNewsGuard *g_newsGuard=NULL; CTrade g_posModTrade;
 
 int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0, g_beTriggerStrat02=0.0, g_beTriggerStrat03=0.0;
@@ -78,10 +84,11 @@ void RefreshBridgeGateState()
 double GetGlobalOpenRiskPct(string sym, double equity)
 {
    if(equity<=0.0) return 100.0;
-   double tickVal=SymbolInfoDouble(sym,SYMBOL_TRADE_TICK_VALUE), tickSize=SymbolInfoDouble(sym,SYMBOL_TRADE_TICK_SIZE), riskUsd=0.0;
+   double riskUsd=0.0;
    for(int i=PositionsTotal()-1; i>=0; i--)
    {
-      if(PositionGetSymbol(i)!=sym || (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber) continue;
+      string pSym=PositionGetSymbol(i); if(pSym=="" || (ulong)PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber) continue;
+      double tickVal=SymbolInfoDouble(pSym,SYMBOL_TRADE_TICK_VALUE), tickSize=SymbolInfoDouble(pSym,SYMBOL_TRADE_TICK_SIZE);
       double sl=PositionGetDouble(POSITION_SL), entry=PositionGetDouble(POSITION_PRICE_OPEN), lots=PositionGetDouble(POSITION_VOLUME);
       if(sl<=0.0) riskUsd+=equity*(GetActiveRiskPct()/100.0);
       else if(tickVal>0.0 && tickSize>0.0) riskUsd+=(MathAbs(entry-sl)/tickSize)*tickVal*lots;
@@ -125,11 +132,14 @@ void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, strin
 int OnInit()
 {
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
-   g_marketData=new CMarketData(InpSymbol,PERIOD_M5); g_marketStructure=new CMarketStructure(InpSwingLeft,InpSwingRight,InpDisplacementMult);
+   g_marketData=new CMarketData(InpSymbol,PERIOD_M5);
+   int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
+   double activeMaxSp23=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoS23 : maxSp23; g_marketStructure=new CMarketStructure(InpSwingLeft,InpSwingRight,InpDisplacementMult);
    g_fvgDetector=new CFVGDetector(0.30); g_fvgManager=new CFVGManager(InpMaxSpreadPoints,1,InpMaxTradesPerDay,InpConsecutiveLoss,InpTargetRR);
-   g_riskStrat01=new CRiskManager(InpSymbol,r,dl,dd,InpMaxSpreadPoints); g_riskStrat02=new CRiskManager(InpSymbol,r,dl,dd,InpMaxSpreadPoints); g_riskStrat03=new CRiskManager(InpSymbol,r,dl,dd,InpMaxSpreadPoints);
+   g_riskStrat01=new CRiskManager(InpSymbol,r,dl,dd,maxSp); g_riskStrat02=new CRiskManager(InpSymbol,r,dl,dd,maxSp); g_riskStrat03=new CRiskManager(InpSymbol,r,dl,dd,maxSp);
    g_executionEngine=new CExecutionEngine(InpMagicNumber,20); g_safetyController=new CSafetyController(InpExecutionMode,InpAllowLiveTrading,InpConfirmLivePhrase);
-   g_breakRetest=new CBreakRetest(InpSymbol,r,InpTargetRR,InpMaxSpreadS2S3Price,2,30); g_breakerBlock=new CBreakerBlock(InpSymbol,r,InpTargetRR,InpMaxSpreadS2S3Price,2,30);
+   g_breakRetest=new CBreakRetest(InpSymbol,r,InpTargetRR,activeMaxSp23,2,30); g_breakerBlock=new CBreakerBlock(InpSymbol,r,InpTargetRR,activeMaxSp23,2,30);
+   g_newsGuard=new CNewsGuard(InpNewsPreMinutes,InpNewsPostMinutes);
    g_posModTrade.SetExpertMagicNumber(InpMagicNumber);
    if(!g_safetyController.CanExecuteOrder()) return INIT_FAILED;
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
@@ -142,7 +152,7 @@ void OnDeinit(const int reason)
    if(g_autopsyFileHandle!=INVALID_HANDLE) FileClose(g_autopsyFileHandle);
    delete g_marketData; delete g_marketStructure; delete g_fvgDetector; delete g_fvgManager;
    delete g_riskStrat01; delete g_riskStrat02; delete g_riskStrat03;
-   delete g_executionEngine; delete g_safetyController; delete g_breakRetest; delete g_breakerBlock;
+   delete g_executionEngine; delete g_safetyController; delete g_breakRetest; delete g_breakerBlock; delete g_newsGuard;
 }
 
 void OnTick()
@@ -150,6 +160,15 @@ void OnTick()
    MqlTick latestTick;
    if(!SymbolInfoTick(InpSymbol,latestTick) || latestTick.bid<=0.0 || latestTick.ask<=0.0) return;
    if((TimeCurrent()-latestTick.time)>InpMaxTickAgeSec) return;
+   datetime srvNow=TimeTradeServer();
+   if(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.ShouldFlattenOpen(srvNow))
+   {
+      int closedCnt=g_executionEngine.CloseAllForSymbol(InpSymbol,3);
+      int cancelCnt=g_executionEngine.CancelPendingForSymbol(InpSymbol,3);
+      if(closedCnt>0) LogAutopsy(g_marketData.GetCurrentUTCTime(),"PORTFOLIO_ALL","CLOSED_BEFORE_HIGH_IMPACT_NEWS",g_marketData.GetSpreadPoints(),"NEUTRAL");
+      if(cancelCnt>0) LogAutopsy(g_marketData.GetCurrentUTCTime(),"PORTFOLIO_ALL","CANCELLED_BEFORE_HIGH_IMPACT_NEWS",g_marketData.GetSpreadPoints(),"NEUTRAL");
+      return;
+   }
    ManageBreakEven(InpSymbol,latestTick.bid,latestTick.ask);
    datetime barTime=iTime(InpSymbol,PERIOD_M5,1);
    if(barTime==g_lastEvaluatedBarTime) return;
@@ -159,6 +178,7 @@ void OnTick()
    datetime utcNow=g_marketData.GetCurrentUTCTime(); MqlDateTime mdt; TimeToStruct(utcNow,mdt);
    int spreadPts=g_marketData.GetSpreadPoints();
    if(!g_bridgeAlgoEnabled) { LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,"NEUTRAL"); return; }
+   if(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.IsEntryBlocked(srvNow)) { LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,"NEUTRAL"); return; }
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity>g_peakEquity) g_peakEquity=equity;

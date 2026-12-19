@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BotStatusRow, GateState, StrategyControlRow, TradeJournalRow, applyRiskProfile, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled, updateStrategyEnabled } from "@/src/lib/supabase";
+import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
 import { Activity, AlertOctagon, ChevronDown, ChevronUp, Power, RefreshCw, ShieldCheck } from "lucide-react";
 
 const GATE_META: Record<GateState, { label: string; desc: string; badge: string }> = {
@@ -223,6 +224,8 @@ export default function MobileBotTelemetryPage() {
           )}
         </div>
       </div>
-    </div>
+    
+        <NewsAndInstrumentsPanel trades={trades} />
+      </div>
   );
 }

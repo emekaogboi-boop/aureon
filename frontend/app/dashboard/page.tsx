@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchOverview, OverviewData } from "@/src/lib/api";
 import { isSupabaseConfigured } from "@/src/lib/supabase";
+import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
 import { Radio, TrendingUp, AlertTriangle } from "lucide-react";
 
 export default function CommandCenter() {
@@ -90,6 +91,8 @@ export default function CommandCenter() {
             <p className="text-2xl font-bold text-slate-700 mt-2">{pct(data.metrics.maxDrawdown)}</p>
           </div>
         </div>
+
+        <NewsAndInstrumentsPanel />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-xl border border-slate-200 bg-white p-6">

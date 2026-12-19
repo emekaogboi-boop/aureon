@@ -6,7 +6,12 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+import sys
 from pathlib import Path
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+from backend.app.news.calendar_provider import evaluate_news_state
 
 try:
     import MetaTrader5 as mt5
@@ -15,7 +20,8 @@ except ImportError:
 
 SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
-SYMBOL = os.getenv("AUREON_SYMBOL", "XAUUSDm")
+SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm").split(",") if s.strip()]
+SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
@@ -61,13 +67,13 @@ def strategy_from_comment(comment: str) -> str:
 def compute_open_risk_pct(positions: list, equity: float) -> float:
     if equity <= 0.0:
         return 0.0
-    sym_info = mt5.symbol_info(SYMBOL)
-    tick_val = float(getattr(sym_info, "trade_tick_value", 0.0) or 0.0)
-    tick_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
     total_risk_usd = 0.0
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
             continue
+        sym_info = mt5.symbol_info(p.symbol)
+        tick_val = float(getattr(sym_info, "trade_tick_value", 0.0) or 0.0)
+        tick_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
         sl = float(p.sl)
         entry = float(p.price_open)
         lots = float(p.volume)
@@ -80,7 +86,7 @@ def compute_open_risk_pct(positions: list, equity: float) -> float:
     return round((total_risk_usd / equity) * 100.0, 4)
 
 
-def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float) -> None:
+def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float, news_state: dict) -> None:
     if files_dir is None:
         return
     strat_map = {"STRAT_01": True, "STRAT_02": True, "STRAT_03": True}
@@ -98,14 +104,17 @@ def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: 
         "stale_tick": bool(stale_tick),
         "open_risk_pct": open_risk_pct,
         "max_open_risk_pct": 3.0,
+        "news_entry_blocked": bool(news_state.get("entry_blocked", True)),
+        "news_should_flatten": bool(news_state.get("should_flatten_open", False)),
+        "news_reason": str(news_state.get("reason", "UNKNOWN")),
         "strat_01_enabled": strat_map["STRAT_01"],
         "strat_02_enabled": strat_map["STRAT_02"],
         "strat_03_enabled": strat_map["STRAT_03"],
     }
-    target = files_dir / "aureon_gate_state.json"
-    tmp = files_dir / "aureon_gate_state.tmp"
-    tmp.write_text(json.dumps(gate_doc, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(target)
+    for fname, doc in [("aureon_gate_state.json", gate_doc), ("aureon_news_state.json", news_state)]:
+        tmp = files_dir / f"{fname}.tmp"
+        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(files_dir / fname)
 
 
 def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
@@ -163,12 +172,13 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         tick_age = max(0, int(time.time()) - int(tick.time))
         stale_tick = tick_age > STALE_TICK_MAX_SEC
 
-    positions = mt5.positions_get(symbol=SYMBOL) or []
+    positions = [p for s in SYMBOLS for p in (mt5.positions_get(symbol=s) or [])]
     open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
     open_risk_pct = compute_open_risk_pct(positions, equity)
 
+    news_state = evaluate_news_state(now_utc)
     files_dir = find_mql5_files_dir()
-    write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct)
+    write_state_ok = write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct, news_state)
 
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
@@ -178,7 +188,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         trade_row = {
             "ticket": int(p.ticket),
             "strategy_id": strategy_from_comment(p.comment),
-            "symbol": SYMBOL,
+            "symbol": str(p.symbol),
             "execution_mode": "DEMO",
             "direction": direction,
             "lots": round(float(p.volume), 2),
