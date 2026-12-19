@@ -19,17 +19,26 @@ interface BacktestResult {
 }
 
 export default function BacktestLab() {
+  const [strategyId, setStrategyId] = useState("STRAT_01_LIQUIDITY_CHOCH_FVG");
   const [symbol, setSymbol] = useState("XAUUSD");
   const [riskPct, setRiskPct] = useState(0.25);
   const [startBalance, setStartBalance] = useState(100000);
+  const [startDate, setStartDate] = useState("2021-12-18");
+  const [endDate, setEndDate] = useState("2026-12-18");
   const [results, setResults] = useState<BacktestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleRun = async () => {
     setLoading(true);
+    setError(null);
     try {
-      const res = await runBacktest({ symbol, riskPct, startBalance });
+      const res = await runBacktest({ symbol, riskPct, startBalance, startDate, endDate, strategyId });
       setResults(res);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "An error occurred during backtest";
+      setError(message);
+      setResults(null);
     } finally {
       setLoading(false);
     }
@@ -46,10 +55,37 @@ export default function BacktestLab() {
           <p className="text-sm text-slate-600 mt-2">M5/M1 FVG strategy historical analysis</p>
         </div>
 
+        {error && (
+          <div className="mb-6 rounded-xl border border-red-300 bg-red-50 p-4">
+            <h2 className="text-lg font-semibold text-red-900 mb-2 flex items-center gap-2">
+              <span className="text-red-600 font-bold">⚠</span>
+              Error
+            </h2>
+            <p className="text-sm text-red-800 font-mono break-words">{error}</p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="rounded-xl border border-slate-200 bg-white p-6">
             <h2 className="text-lg font-semibold text-[#0B1F3A] mb-4">Test Parameters</h2>
             <div className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">Strategy Profile</label>
+                <select
+                  value={strategyId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setStrategyId(id);
+                    setRiskPct(id === "STRAT_02_BREAK_RETEST" || id === "STRAT_03_BREAKER_BLOCK" ? 0.20 : 0.25);
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-[#F8FAFC] text-[#0B1F3A] font-medium focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="STRAT_01_LIQUIDITY_CHOCH_FVG">STRAT 01 ? Liquidity CHoCH + FVG (0.25%)</option>
+                  <option value="STRAT_02_BREAK_RETEST">STRAT 02 ? Structure Break &amp; Retest (0.20%)</option>
+                  <option value="STRAT_03_BREAKER_BLOCK">STRAT 03 ? Failed OB Breaker Block (0.20%)</option>
+                  <option value="PORTFOLIO_ALL">PORTFOLIO ALL ? Combined 3-Strategy Engine</option>
+                </select>
+              </div>
               <div>
                 <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">Symbol</label>
                 <input
@@ -63,7 +99,7 @@ export default function BacktestLab() {
                 <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">Risk (%)</label>
                 <input
                   type="number"
-                  value={riskPct}
+                  value={Number.isNaN(riskPct) ? "" : riskPct}
                   onChange={(e) => setRiskPct(parseFloat(e.target.value))}
                   step="0.01"
                   min="0.1"
@@ -74,11 +110,30 @@ export default function BacktestLab() {
                 <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">Start Balance</label>
                 <input
                   type="number"
-                  value={startBalance}
+                  value={Number.isNaN(startBalance) ? "" : startBalance}
                   onChange={(e) => setStartBalance(parseFloat(e.target.value))}
                   step="1000"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-[#F8FAFC] text-[#0B1F3A] focus:outline-none focus:border-[#1D4ED8]"
                 />
+               <div>
+                 <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">Start Date</label>
+                 <input
+                   type="date"
+                   value={startDate}
+                   onChange={(e) => setStartDate(e.target.value)}
+                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-[#F8FAFC] text-[#0B1F3A] focus:outline-none focus:border-[#1D4ED8]"
+                 />
+               </div>
+               <div>
+                 <label className="text-xs font-semibold text-slate-600 uppercase block mb-2">End Date</label>
+                 <input
+                   type="date"
+                   value={endDate}
+                   onChange={(e) => setEndDate(e.target.value)}
+                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-[#F8FAFC] text-[#0B1F3A] focus:outline-none focus:border-[#1D4ED8]"
+                 />
+               </div>
+
               </div>
               <button
                 onClick={handleRun}

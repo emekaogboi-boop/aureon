@@ -5,6 +5,8 @@ import struct
 import lzma
 import urllib.request
 import urllib.error
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
@@ -17,6 +19,7 @@ class DukascopyDownloader:
         self.cache_dir = cache_dir
         self.checkpoint_file = checkpoint_file
         self.manifest = self._load_manifest()
+        self._manifest_lock = threading.Lock()
 
     def _load_manifest(self) -> Dict[str, Any]:
         if os.path.exists(self.checkpoint_file):
@@ -28,11 +31,17 @@ class DukascopyDownloader:
         return {"completed_hours": [], "failed_hours": {}, "last_updated": None}
 
     def _save_manifest(self):
-        os.makedirs(os.path.dirname(self.checkpoint_file), exist_ok=True)
-        self.manifest["last_updated"] = datetime.now(timezone.utc).isoformat()
-        with open(self.checkpoint_file, "w", encoding="utf-8") as f:
-            json.dump(self.manifest, f, indent=2)
+        with self._manifest_lock:
+            os.makedirs(os.path.dirname(self.checkpoint_file), exist_ok=True)
+            self.manifest["last_updated"] = datetime.now(timezone.utc).isoformat()
+            with open(self.checkpoint_file, "w", encoding="utf-8") as f:
+                json.dump(self.manifest, f, indent=2)
     def download_hour(self, symbol: str, dt: datetime, max_retries: int = 3, backoff_factor: float = 1.5, offline_fixture: Optional[str] = None) -> bool:
+        # Skip hours more than 2 hours in the past
+        cutoff_time = datetime.now(timezone.utc) - timedelta(hours=2)
+        if dt > cutoff_time or dt.weekday() >= 5:
+            return False
+        
         key = f"{symbol}/{dt.strftime('%Y-%m-%d-%H')}"
         if key in self.manifest["completed_hours"]:
             file_path = self.get_hour_path(symbol, dt)
@@ -64,6 +73,7 @@ class DukascopyDownloader:
                     headers={"User-Agent": "Mozilla/5.0"}
                 )
                 with urllib.request.urlopen(req, timeout=15) as response:
+                    time.sleep(0.15)
                     content = response.read()
                     if content:
                         with open(file_path, "wb") as f:
@@ -96,9 +106,23 @@ class DukascopyDownloader:
 
     def fetch_range(self, symbol: str, start_utc: datetime, end_utc: datetime, offline_fixture: Optional[str] = None):
         curr = start_utc.replace(minute=0, second=0, microsecond=0)
+        hours_to_download = []
         while curr <= end_utc:
-            self.download_hour(symbol, curr, offline_fixture=offline_fixture)
+            hours_to_download.append(curr)
             curr += timedelta(hours=1)
+        
+        total_hours = len(hours_to_download)
+        progress_counter = [0]  # Use list to allow modification in nested function
+        
+        def download_with_progress(dt: datetime) -> bool:
+            result = self.download_hour(symbol, dt, offline_fixture=offline_fixture)
+            progress_counter[0] += 1
+            if progress_counter[0] % 500 == 0:
+                print(f"Progress: {progress_counter[0]}/{total_hours} hours processed ({symbol})")
+            return result
+        
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            list(executor.map(download_with_progress, hours_to_download))
 
 
     def get_hour_path(self, symbol: str, dt: datetime) -> str:

@@ -1,0 +1,175 @@
+﻿//+------------------------------------------------------------------+
+//|                                                  BreakRetest.mqh |
+//|                         Aureon Automated XAUUSD Execution Engine |
+//|           STRAT_02_BREAK_RETEST — Structure-Break Continuation   |
+//+------------------------------------------------------------------+
+#property strict
+
+struct BreakRetestSignal
+{
+   bool     valid;
+   int      direction;       // 1 = LONG, -1 = SHORT
+   double   entryPrice;
+   double   stopLoss;
+   double   takeProfit;
+   double   beTriggerPrice;
+   double   riskPct;
+   string   strategyId;
+};
+
+class CBreakRetest
+{
+private:
+   string   m_symbol;
+   double   m_riskPct;
+   double   m_targetRR;
+   double   m_maxSpreadPrice;
+   int      m_maxTradesPerDay;
+   int      m_cooldownSec;
+   int      m_h1Bias;           // 1 = BULLISH, -1 = BEARISH, 0 = NEUTRAL
+   bool     m_setupActive;
+   int      m_setupDir;         // 1 = LONG, -1 = SHORT
+   double   m_breakoutLevel;
+   double   m_retestExtreme;
+   bool     m_retestTouched;
+   int      m_m5BarsElapsed;
+   datetime m_breakoutTime;
+   datetime m_lastM15BarTime;
+   datetime m_lastConsumedHigh;
+   datetime m_lastConsumedLow;
+   datetime m_lastSignalTime;
+   int      m_tradesToday;
+   int      m_currentDayOfYear;
+
+   double ComputeATR(const MqlRates &rates[], int startShift, int period = 14)
+   {
+      if(ArraySize(rates) <= startShift + period) return 0.0;
+      double sum = 0.0;
+      for(int i = startShift; i < startShift + period; i++)
+      {
+         double tr1 = rates[i].high - rates[i].low;
+         double tr2 = MathAbs(rates[i].high - rates[i + 1].close);
+         double tr3 = MathAbs(rates[i].low - rates[i + 1].close);
+         sum += MathMax(tr1, MathMax(tr2, tr3));
+      }
+      return sum / (double)period;
+   }
+
+   void UpdateH1Bias(const MqlRates &h1[])
+   {
+      int n = ArraySize(h1);
+      if(n < 12) return;
+      double h1p = 0, h2p = 0, l1p = 0, l2p = 0;
+      int hCount = 0, lCount = 0;
+      for(int p = 3; p < n - 2 && (hCount < 2 || lCount < 2); p++)
+      {
+         if(hCount < 2 && h1[p].high > h1[p+1].high && h1[p].high > h1[p+2].high && h1[p].high >= h1[p-1].high && h1[p].high >= h1[p-2].high)
+         {
+            if(hCount == 0) h2p = h1[p].high; else h1p = h1[p].high;
+            hCount++;
+         }
+         if(lCount < 2 && h1[p].low < h1[p+1].low && h1[p].low < h1[p+2].low && h1[p].low <= h1[p-1].low && h1[p].low <= h1[p-2].low)
+         {
+            if(lCount == 0) l2p = h1[p].low; else l1p = h1[p].low;
+            lCount++;
+         }
+      }
+      if(hCount < 2 || lCount < 2) return;
+      bool bull = (h2p > h1p && l2p > l1p) || (h1[1].close > h2p && l2p >= l1p);
+      bool bear = (h2p < h1p && l2p < l1p) || (h1[1].close < l2p && h2p <= l1p);
+      int target = (bull && !bear) ? 1 : ((bear && !bull) ? -1 : 0);
+      if((m_h1Bias == 1 && target == -1) || (m_h1Bias == -1 && target == 1)) m_h1Bias = 0;
+      else m_h1Bias = target;
+   }
+
+public:
+   CBreakRetest(string symbol = "XAUUSDm", double riskPct = 0.20, double targetRR = 2.0, double maxSpreadPrice = 0.300, int maxTrades = 2, int cooldownMin = 30)
+   {
+      m_symbol = symbol; m_riskPct = riskPct; m_targetRR = targetRR; m_maxSpreadPrice = maxSpreadPrice;
+      m_maxTradesPerDay = maxTrades; m_cooldownSec = cooldownMin * 60; m_h1Bias = 0;
+      m_setupActive = false; m_retestTouched = false; m_lastM15BarTime = 0;
+      m_lastConsumedHigh = 0; m_lastConsumedLow = 0; m_lastSignalTime = 0; m_tradesToday = 0; m_currentDayOfYear = -1;
+   }
+
+   BreakRetestSignal Evaluate(datetime utcNow, double bid, double ask)
+   {
+      BreakRetestSignal sig; sig.valid = false; sig.strategyId = "STRAT_02_BREAK_RETEST"; sig.riskPct = m_riskPct;
+      MqlDateTime dt; TimeToStruct(utcNow, dt);
+      if(dt.day_of_year != m_currentDayOfYear) { m_currentDayOfYear = dt.day_of_year; m_tradesToday = 0; }
+
+      MqlRates h1[], m15[], m5[];
+      ArraySetAsSeries(h1, true); ArraySetAsSeries(m15, true); ArraySetAsSeries(m5, true);
+      if(CopyRates(m_symbol, PERIOD_H1, 0, 50, h1) < 15) return sig;
+      if(CopyRates(m_symbol, PERIOD_M15, 0, 45, m15) < 20) return sig;
+      if(CopyRates(m_symbol, PERIOD_M5, 0, 25, m5) < 20) return sig;
+
+      UpdateH1Bias(h1);
+      if(m15[1].time > m_lastM15BarTime)
+      {
+         m_lastM15BarTime = m15[1].time;
+         double atrM15 = ComputeATR(m15, 1, 14);
+         double bodyM15 = MathAbs(m15[1].close - m15[1].open);
+         if(atrM15 > 0.0 && bodyM15 >= 1.0 * atrM15)
+         {
+            double pHigh = 0, pLow = 0; datetime tHigh = 0, tLow = 0;
+            for(int p = 3; p < 38; p++)
+            {
+               if(tHigh == 0 && m15[p].high > m15[p+1].high && m15[p].high > m15[p+2].high && m15[p].high >= m15[p-1].high && m15[p].high >= m15[p-2].high) { pHigh = m15[p].high; tHigh = m15[p].time; }
+               if(tLow == 0 && m15[p].low < m15[p+1].low && m15[p].low < m15[p+2].low && m15[p].low <= m15[p-1].low && m15[p].low <= m15[p-2].low) { pLow = m15[p].low; tLow = m15[p].time; }
+               if(tHigh > 0 && tLow > 0) break;
+            }
+            if(m_h1Bias == 1 && tHigh > 0 && tHigh != m_lastConsumedHigh && m15[1].close > m15[1].open && m15[1].close > pHigh && m15[1].open <= pHigh)
+            {
+               m_lastConsumedHigh = tHigh; m_setupActive = true; m_setupDir = 1; m_breakoutLevel = pHigh;
+               m_breakoutTime = m15[0].time; m_m5BarsElapsed = 0; m_retestTouched = false; m_retestExtreme = 0.0;
+            }
+            else if(m_h1Bias == -1 && tLow > 0 && tLow != m_lastConsumedLow && m15[1].close < m15[1].open && m15[1].close < pLow && m15[1].open >= pLow)
+            {
+               m_lastConsumedLow = tLow; m_setupActive = true; m_setupDir = -1; m_breakoutLevel = pLow;
+               m_breakoutTime = m15[0].time; m_m5BarsElapsed = 0; m_retestTouched = false; m_retestExtreme = 0.0;
+            }
+         }
+      }
+
+      if(!m_setupActive) return sig;
+      if((m_setupDir == 1 && m_h1Bias != 1) || (m_setupDir == -1 && m_h1Bias != -1)) { m_setupActive = false; return sig; }
+      if(m5[0].time <= m_breakoutTime) return sig;
+
+      if(++m_m5BarsElapsed > 12) { m_setupActive = false; return sig; }
+      double atrM5 = ComputeATR(m5, 1, 14);
+      if(atrM5 <= 0.0) return sig;
+
+      double band = 0.10 * atrM5;
+      bool canTrade = (m_tradesToday < m_maxTradesPerDay) && ((ask - bid) <= m_maxSpreadPrice) && (m_lastSignalTime == 0 || (utcNow - m_lastSignalTime) >= m_cooldownSec);
+
+      if(m_setupDir == 1)
+      {
+         if(m5[1].low <= m_breakoutLevel + band)
+         {
+            m_retestExtreme = (!m_retestTouched) ? m5[1].low : MathMin(m_retestExtreme, m5[1].low);
+            m_retestTouched = true;
+         }
+         if(canTrade && m_retestTouched && m5[1].close > m5[1].open && m5[1].close > m_breakoutLevel && (m5[1].close - m5[1].open) >= 0.50 * atrM5)
+         {
+            double sl = NormalizeDouble(m_retestExtreme - 0.10 * atrM5, _Digits);
+            double risk = ask - sl;
+            if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(ask + risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_setupActive = false; }
+         }
+      }
+      else
+      {
+         if(m5[1].high >= m_breakoutLevel - band)
+         {
+            m_retestExtreme = (!m_retestTouched) ? m5[1].high : MathMax(m_retestExtreme, m5[1].high);
+            m_retestTouched = true;
+         }
+         if(canTrade && m_retestTouched && m5[1].close < m5[1].open && m5[1].close < m_breakoutLevel && (m5[1].open - m5[1].close) >= 0.50 * atrM5)
+         {
+            double sl = NormalizeDouble(m_retestExtreme + 0.10 * atrM5, _Digits);
+            double risk = sl - bid;
+            if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(bid - risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_setupActive = false; }
+         }
+      }
+      return sig;
+   }
+};

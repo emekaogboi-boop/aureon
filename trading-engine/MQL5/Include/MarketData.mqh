@@ -58,7 +58,11 @@ public:
 
    double GetAsk(int shift)
    {
-      double spread = SymbolInfoDouble(m_symbol, SYMBOL_SPREAD) * SymbolInfoDouble(m_symbol, SYMBOL_POINT);
-      return GetBid(shift) + spread;
+      // Calculate Ask = Bid + Spread using GetSpreadPoints()
+      double bid = GetBid(shift);
+      int spreadPoints = GetSpreadPoints();
+      double point = SymbolInfoDouble(m_symbol, SYMBOL_POINT);
+      if(point == 0.0) return bid;
+      return bid + (spreadPoints * point);
    }
 };

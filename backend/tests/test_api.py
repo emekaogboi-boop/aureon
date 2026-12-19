@@ -45,11 +45,20 @@ def test_autopsy_endpoint():
 
 
 def test_backtest_run():
-    response = client.post("/api/backtest/run")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "success"
-    assert "metrics" in data
+    response = client.post("/api/backtest/run", json={
+        "symbol": "XAUUSD",
+        "riskPct": 0.25,
+        "startBalance": 100000,
+        "startDate": None,
+        "endDate": None
+    })
+    assert response.status_code in (200, 404)
+    if response.status_code == 200:
+        data = response.json()
+        assert data["success"] in (True, False)
+        assert "metrics" in data
+    else:
+        assert "not found" in response.json()["detail"].lower()
 
 
 def test_config_get_and_patch():

@@ -22,6 +22,10 @@ class StrategyConfig(BaseModel):
     max_spread_points: int = Field(default=35, ge=1)
     session_start_utc: str = "07:00"
     session_end_utc: str = "17:00"
+    swing_left_bars: int = Field(default=3, ge=1)
+    swing_right_bars: int = Field(default=3, ge=1)
+    displacement_atr_mult: float = Field(default=1.5, gt=0.0)
+    rr_target: float = Field(default=2.0, gt=0.0)
 
     @model_validator(mode="after")
     def validate_two_key_safety(self) -> "StrategyConfig":

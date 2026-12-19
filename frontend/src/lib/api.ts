@@ -116,38 +116,20 @@ export async function updateConfig(config: Partial<ConfigData>, confirmKey?: str
   }
 }
 
-export async function runBacktest(params: { symbol: string; riskPct: number; startBalance: number }): Promise<{ success: boolean; metrics: OverviewData["metrics"]; curve: OverviewData["equityCurve"] }> {
-  try {
-    const res = await fetch(`${API_BASE}/api/backtest/run`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) throw new Error("Backtest failed");
-    return await res.json();
-  } catch {
-    const mult = params.riskPct || 0.25;
-    return {
-      success: true,
-      metrics: {
-        netPnl: Math.round(5200 * (mult / 0.25)),
-        winRate: 69.2,
-        profitFactor: 2.25,
-        maxDrawdown: 1.60,
-        expectancy: 48.50,
-        totalTrades: 130,
-      },
-      curve: [
-        { timestamp: "2026-11-01", equity: params.startBalance, drawdown: 0 },
-        { timestamp: "2026-11-10", equity: params.startBalance * 1.015, drawdown: 0.3 },
-        { timestamp: "2026-11-20", equity: params.startBalance * 1.032, drawdown: 0.5 },
-        { timestamp: "2026-12-01", equity: params.startBalance * 1.028, drawdown: 1.1 },
-        { timestamp: "2026-12-10", equity: params.startBalance * 1.045, drawdown: 0.4 },
-        { timestamp: "2026-12-21", equity: params.startBalance * 1.052, drawdown: 0.8 },
-      ],
-    };
+export async function runBacktest(params: { symbol: string; riskPct: number; startBalance: number; startDate?: string; endDate?: string; strategyId?: string }): Promise<{ success: boolean; strategyId?: string; metrics: OverviewData["metrics"]; curve: OverviewData["equityCurve"] }> {
+  const res = await fetch(`${API_BASE}/api/backtest/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+    signal: AbortSignal.timeout(60000),
+  });
+  
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ detail: "Backtest execution failed" }));
+    throw new Error(error.detail || `HTTP ${res.status}: Backtest failed`);
   }
+  
+  return await res.json();
 }
 
 export interface AutopsyItem {

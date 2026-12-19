@@ -55,7 +55,7 @@ class FVGManager:
         c2 = candles[-2]
         c1 = candles[-1]
         detected = []
-        min_gap = 1.0
+        min_gap = 0.30 if timeframe == "M5" else 0.05
         if side == PriceSide.BID:
             if c1.low > c3.high:
                 gap = c1.low - c3.high
@@ -182,5 +182,3 @@ class FVGManager:
         self.trades.append(trade)
         self.emit_autopsy("TRADE_EXECUTED", fvg.created_at_utc.isoformat(), tick.spread_points, m15_bias, "Trade executed", {"trade_id": trade.trade_id})
         return trade
-
-        return m5_fvg.midpoint

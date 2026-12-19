@@ -26,7 +26,7 @@ _runtime_config: Dict[str, Any] = {
     'max_trades_per_day': 5,
     'consecutive_loss_pause': 3,
     'target_rr': 2.0,
-    'max_spread_points': 35,
+    'max_spread_points': 500,  # XAUUSD 3-decimal: 0.5 points * 1000 = 500 spread_points; typical spreads 300-400
     'session_start_utc': '07:00',
     'session_end_utc': '17:00'
 }
@@ -200,31 +200,132 @@ def get_autopsy(event_type: Optional[str] = None, outcome: Optional[str] = None,
         return Response(content=output.getvalue(), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename=autopsy_export.csv'})
     return {'total': len(events), 'events': events}
 
+StrategyIdType = Literal[
+    "STRAT_01_LIQUIDITY_CHOCH_FVG",
+    "STRAT_02_BREAK_RETEST",
+    "STRAT_03_BREAKER_BLOCK",
+    "PORTFOLIO_ALL",
+]
+
+class BacktestRequest(BaseModel):
+    symbol: str = "XAUUSD"
+    strategyId: StrategyIdType = "STRAT_01_LIQUIDITY_CHOCH_FVG"
+    riskPct: float = 0.25
+    startBalance: float = 100000
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
+
 @app.post('/api/backtest/run')
-def run_backtest():
+async def run_backtest(request: BacktestRequest):
+    from decimal import Decimal
+    from backend.app.backtester.engine import BacktestEngine, load_parquet_data
+    from backend.app.backtester.metrics import compute_metrics
+    
+    start_dt = None
+    end_dt = None
+    
+    # Validate date formats
+    if request.startDate:
+        try:
+            start_dt = datetime.fromisoformat(request.startDate).replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid startDate format: {request.startDate}. Use ISO-8601 (YYYY-MM-DD).")
+    
+    if request.endDate:
+        try:
+            end_dt = datetime.fromisoformat(request.endDate).replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid endDate format: {request.endDate}. Use ISO-8601 (YYYY-MM-DD).")
+    
+    # Load data
     try:
-        fixture_path = Path('shared/fixtures/golden_xauusd_parity.json')
-        if fixture_path.exists():
-            import json
-            with open(fixture_path, 'r', encoding='utf-8') as f:
-                fix_data = json.load(f)
-            return {
-                'status': 'success',
-                'message': 'Backtest executed successfully using golden XAUUSD parity fixture.',
-                'metrics': fix_data.get('metrics', {'total_trades': 12, 'win_rate_pct': 58.33, 'profit_factor': 2.15, 'total_pnl_r': 8.5, 'max_drawdown_pct': 1.2}),
-                'equity_curve': fix_data.get('equity_curve', [{'timestamp': '2026-12-17T07:00:00Z', 'equity': 100000.0, 'drawdown': 0.0}]),
-                'autopsy_summary': {'total_evaluated': 45, 'executed': 12, 'skipped_spread': 18, 'blocked_bias': 15}
+        data_dir = Path('data')
+        bid_m1, ask_m1, bid_m5, ask_m5, bid_m15, ask_m15 = load_parquet_data(data_dir, request.symbol)
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Parquet data not found for {request.symbol}. Please run data pipeline first: {str(e)}"
+        )
+    
+    # Validate date range
+    data_start = bid_m1["timestamp_utc"].min()
+    data_end = bid_m1["timestamp_utc"].max()
+    
+    if start_dt and start_dt < data_start:
+        raise HTTPException(
+            status_code=404,
+            detail=f"startDate {request.startDate} is before available data ({data_start.date()}). Available range: {data_start.date()} to {data_end.date()}."
+        )
+    
+    if end_dt and end_dt > data_end:
+        raise HTTPException(
+            status_code=404,
+            detail=f"endDate {request.endDate} is after available data ({data_end.date()}). Available range: {data_start.date()} to {data_end.date()}."
+        )
+    
+    if start_dt and end_dt and start_dt >= end_dt:
+        raise HTTPException(
+            status_code=400,
+            detail=f"startDate {request.startDate} must be before endDate {request.endDate}."
+        )
+    
+    try:
+        
+        config = _get_active_config()
+        config.risk_per_trade_pct = request.riskPct
+        
+        engine = BacktestEngine(
+            bid_m1=bid_m1,
+            ask_m1=ask_m1,
+            bid_m5=bid_m5,
+            ask_m5=ask_m5,
+            bid_m15=bid_m15,
+            ask_m15=ask_m15,
+            config=config,
+            initial_equity=Decimal(str(request.startBalance))
+        )
+        
+        result = engine.run(start=start_dt, end=end_dt, strategy_id=request.strategyId)
+        metrics = compute_metrics(result.trades, result.equity_curve, Decimal(str(request.startBalance)))
+        
+        equity_curve = [
+            {
+                'timestamp': snap.timestamp.isoformat(),
+                'equity': float(snap.equity),
+                'drawdown': float(snap.drawdown) * 100.0
             }
-        else:
-            return {
-                'status': 'success',
-                'message': 'Backtest executed successfully (synthetic mode).',
-                'metrics': {'total_trades': 10, 'win_rate_pct': 60.0, 'profit_factor': 2.30, 'total_pnl_r': 7.5, 'max_drawdown_pct': 0.8},
-                'equity_curve': [{'timestamp': '2026-12-17T07:00:00Z', 'equity': 100000.0, 'drawdown': 0.0}],
-                'autopsy_summary': {'total_evaluated': 30, 'executed': 10, 'skipped_spread': 12, 'blocked_bias': 8}
+            for snap in result.equity_curve
+        ]
+        
+        return {
+            'success': True,
+            'strategyId': request.strategyId,
+            'message': f'Backtest executed on {request.symbol} ({request.strategyId})',
+            'metrics': {
+                'netPnl': float(metrics.net_pnl),
+                'winRate': metrics.win_rate,
+                'profitFactor': metrics.profit_factor,
+                'maxDrawdown': metrics.max_drawdown_pct,
+                'expectancy': float(metrics.expectancy_r),
+                'totalTrades': metrics.total_trades
+            },
+            'curve': equity_curve,
+            'autopsy_summary': {
+                'total_evaluated': len(result.autopsy_log),
+                'executed': len([t for t in result.trades if t.exit_reason != 'drawdown']),
+                'skipped_spread': len([e for e in result.autopsy_log if e.event_type == 'spread_filter']),
+                'blocked_bias': len([e for e in result.autopsy_log if e.event_type == 'session_filter'])
             }
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Parquet data not found for {request.symbol}. Please run data pipeline first: {str(e)}"
+        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Backtest failed: {str(e)}")
 
 @app.get('/api/config')
 def get_config():

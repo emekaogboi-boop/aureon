@@ -8,10 +8,10 @@
 #property version   "1.00"
 #property script_show_inputs
 
-#include "Include\MarketData.mqh"
-#include "Include\MarketStructure.mqh"
-#include "Include\FVGDetector.mqh"
-#include "Include\FVGManager.mqh"
+#include "..\Include\MarketData.mqh"
+#include "..\Include\MarketStructure.mqh"
+#include "..\Include\FVGDetector.mqh"
+#include "..\Include\FVGManager.mqh"
 
 input string InpParityJsonFile = "golden_xauusd_parity.json";
 

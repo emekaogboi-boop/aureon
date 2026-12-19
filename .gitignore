@@ -1,4 +1,4 @@
-# Aureon
+﻿# Aureon
 
 git ignore
 .venv/
@@ -19,3 +19,13 @@ data/
 .clinerules
 .clineignore
 SPEC.md
+*.py[cod]
+.env.*
+!.env.example
+node_modules/
+frontend/.next/
+data/raw/
+data/parquet/
+data/parquet_backup/
+*.jsonl
+*.ex5

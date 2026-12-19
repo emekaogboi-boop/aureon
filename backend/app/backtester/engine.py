@@ -150,6 +150,9 @@ class BacktestEngine:
         self.m15_bias = "NEUTRAL"
         self.last_m15_sweep: Optional[dict] = None
         self.last_m5_sweep: Optional[dict] = None
+        
+        # FVG persistence: track active/untraded FVGs
+        self.active_fvgs: list[tuple[FairValueGap, datetime]] = []  # (fvg, detection_time)
 
     def _validate_data_alignment(self) -> None:
         for tf_name, bid_df, ask_df in [
@@ -162,7 +165,27 @@ class BacktestEngine:
             if not bid_df["timestamp_utc"].equals(ask_df["timestamp_utc"]):
                 raise ValueError(f"{tf_name}: BID/ASK timestamps not aligned")
 
-    def run(self, start: Optional[datetime] = None, end: Optional[datetime] = None) -> BacktestResult:
+    def run(
+        self,
+        start: Optional[datetime] = None,
+        end: Optional[datetime] = None,
+        strategy_id: str = "STRAT_01_LIQUIDITY_CHOCH_FVG",
+    ) -> BacktestResult:
+        if strategy_id != "STRAT_01_LIQUIDITY_CHOCH_FVG":
+            from backend.app.backtester.multi_strategy import run_strategy_backtest
+            return run_strategy_backtest(
+                strategy_id=strategy_id,
+                bid_m1=self.bid_m1,
+                ask_m1=self.ask_m1,
+                bid_m5=self.bid_m5,
+                ask_m5=self.ask_m5,
+                bid_m15=self.bid_m15,
+                ask_m15=self.ask_m15,
+                config=self.config,
+                initial_equity=self.initial_equity,
+                start=start,
+                end=end,
+            )
         if start is None:
             start = self.bid_m1["timestamp_utc"][0]
         if end is None:
@@ -190,12 +213,12 @@ class BacktestEngine:
                 continue
 
             if self.current_drawdown >= self.config.max_drawdown_pct:
-                self._close_position_eod(current_time, "drawdown")
+                self._close_position_at(current_time, Decimal(str(bid_row["close"])), Decimal(str(ask_row["close"])), "drawdown")
                 self._record_equity_snapshot(current_time)
                 continue
 
-            if abs(self.daily_pnl) >= self.initial_equity * Decimal(str(self.config.daily_loss_limit_pct / 100.0)):
-                self._close_position_eod(current_time, "drawdown")
+            if self.daily_pnl <= -(self.initial_equity * Decimal(str(self.config.daily_loss_limit_pct / 100.0))):
+                self._close_position_at(current_time, Decimal(str(bid_row["close"])), Decimal(str(ask_row["close"])), "drawdown")
                 self._record_equity_snapshot(current_time)
                 continue
 
@@ -205,7 +228,7 @@ class BacktestEngine:
 
             if not self._in_session(current_time):
                 if self.open_position:
-                    self._close_position_eod(current_time, "eod")
+                    self._close_position_at(current_time, Decimal(str(bid_row["close"])), Decimal(str(ask_row["close"])), "eod")
                 self._record_equity_snapshot(current_time)
                 continue
 
@@ -216,6 +239,7 @@ class BacktestEngine:
 
             if current_time in m5_completion_times:
                 self._analyze_structure_m5(bid_m5_window, ask_m5_window, current_time)
+                self._detect_m5_fvgs(bid_m5_window, ask_m5_window, current_time)
 
             if current_time in m15_completion_times:
                 self._analyze_structure_m15(bid_m15_window, ask_m15_window, current_time)
@@ -301,6 +325,18 @@ class BacktestEngine:
             "last_sweep": sweep["type"] if sweep else None,
         })
 
+    def _detect_m5_fvgs(self, bid_m5_window: pl.DataFrame, ask_m5_window: pl.DataFrame, current_time: datetime) -> None:
+        m5_bid = self._df_to_candles(bid_m5_window.tail(5))
+        m5_ask = self._df_to_candles(ask_m5_window.tail(5))
+        if len(m5_bid) < 3 or len(m5_ask) < 3:
+            return
+        fvgs_bid = self.fvg_manager.detect_fvgs(m5_bid, PriceSide.BID, "M5")
+        fvgs_ask = self.fvg_manager.detect_fvgs(m5_ask, PriceSide.ASK, "M5")
+        for fvg in fvgs_bid + fvgs_ask:
+            if not any(abs(af.midpoint - fvg.midpoint) < 0.05 and af.direction == fvg.direction for af, _ in self.active_fvgs):
+                self._log_autopsy(current_time, "fvg_detected", {"direction": fvg.direction, "midpoint": fvg.midpoint, "top": fvg.top, "bottom": fvg.bottom})
+                self.active_fvgs.append((fvg, current_time))
+
     def _df_to_candles(self, df: pl.DataFrame) -> list[Candle]:
         return [Candle(timestamp_utc=r["timestamp_utc"], open=r["open"], high=r["high"], low=r["low"], close=r["close"], tick_volume=int(r["tick_volume"])) for r in df.iter_rows(named=True)]
 
@@ -311,44 +347,87 @@ class BacktestEngine:
             return
 
         spread = Decimal(str(ask_row["close"] - bid_row["close"]))
-        spread_points = int(spread * Decimal("10"))
+        # XAUUSD uses 3-decimal price precision (0.001): multiply by 1000 to convert to points
+        spread_points = int(spread * Decimal("1000"))
         if spread_points > self.config.max_spread_points:
             self._log_autopsy(current_time, "spread_filter", {
                 "spread_points": spread_points, "max_allowed": self.config.max_spread_points,
             })
             return
 
-        recent_m1 = self._get_recent_m1_candles(current_time, 20)
-        if len(recent_m1) < 3:
-            return
+        # Check active FVGs first (from previous bars)
+        self.active_fvgs = [
+            (fvg, det_time) for fvg, det_time in self.active_fvgs
+            if (current_time - det_time).total_seconds() < 3600  # Keep FVGs for up to 1 hour
+        ]
+        for fvg, det_time in self.active_fvgs:
+            if self._check_entry(fvg, bid_row, ask_row, current_time):
+                self.active_fvgs.remove((fvg, det_time))
+                return
 
-        fvgs_bid = self.fvg_manager.detect_fvgs(recent_m1, PriceSide.BID, "M1")
-        fvgs_ask = self.fvg_manager.detect_fvgs(recent_m1, PriceSide.ASK, "M1")
+        return
 
         for fvg in fvgs_bid + fvgs_ask:
-            self._log_autopsy(current_time, "fvg_detected", {
-                "direction": fvg.direction, "midpoint": fvg.midpoint, "top": fvg.top, "bottom": fvg.bottom,
-            })
-            if self._check_entry(fvg, bid_row, ask_row, current_time):
-                return
+            # Avoid duplicate FVGs
+            is_duplicate = any(
+                (abs(active_fvg.midpoint - fvg.midpoint) < 0.01 and
+                 active_fvg.direction == fvg.direction)
+                for active_fvg, _ in self.active_fvgs
+            )
+            if not is_duplicate:
+                self._log_autopsy(current_time, "fvg_detected", {
+                    "direction": fvg.direction, "midpoint": fvg.midpoint, "top": fvg.top, "bottom": fvg.bottom,
+                })
+                self.active_fvgs.append((fvg, current_time))
+                if self._check_entry(fvg, bid_row, ask_row, current_time):
+                    self.active_fvgs.remove((fvg, current_time))
+                    return
 
     def _get_recent_m1_candles(self, current_time: datetime, count: int) -> list[Candle]:
         mask = (self.bid_m1["timestamp_utc"] <= current_time)
         return self._df_to_candles(self.bid_m1.filter(mask).tail(count))
 
     def _check_entry(self, fvg: FairValueGap, bid_row: dict, ask_row: dict, current_time: datetime) -> bool:
+        # Reject entries that contradict M15 bias (NEUTRAL bias allows both directions)
+        if fvg.direction == "BULLISH" and self.m15_bias == "BEARISH":
+            self._log_autopsy(current_time, "session_filter", {
+                "reason": "FVG direction BULLISH conflicts with M15 bias BEARISH",
+                "fvg_direction": fvg.direction, "m15_bias": self.m15_bias,
+            })
+            return False
+        if fvg.direction == "BEARISH" and self.m15_bias == "BULLISH":
+            self._log_autopsy(current_time, "session_filter", {
+                "reason": "FVG direction BEARISH conflicts with M15 bias BULLISH",
+                "fvg_direction": fvg.direction, "m15_bias": self.m15_bias,
+            })
+            return False
+
         bid_high = Decimal(str(bid_row["high"]))
         bid_low = Decimal(str(bid_row["low"]))
         ask_high = Decimal(str(ask_row["high"]))
         ask_low = Decimal(str(ask_row["low"]))
         midpoint = Decimal(str(fvg.midpoint))
+        fvg_bottom = Decimal(str(fvg.bottom))
+        fvg_top = Decimal(str(fvg.top))
 
         if fvg.direction == "BULLISH":
-            if ask_low <= midpoint <= ask_high:
-                return self._open_long(midpoint, Decimal(str(fvg.bottom)), current_time)
+            # BULLISH FVG: Price moved up, creating a gap below (between candle 3's high and candle 1's low)
+            # Entry triggers when ASK price touches or enters the FVG zone (ask_low <= any part of FVG)
+            if ask_low <= midpoint:
+                self._log_autopsy(current_time, "entry_signal", {
+                    "direction": "long", "fvg_midpoint": float(midpoint), "fvg_bottom": float(fvg_bottom),
+                    "m15_bias": self.m15_bias,
+                })
+                return self._open_long(midpoint, fvg_bottom - Decimal("2.0"), current_time)
         elif fvg.direction == "BEARISH":
-            if bid_low <= midpoint <= bid_high:
-                return self._open_short(midpoint, Decimal(str(fvg.top)), current_time)
+            # BEARISH FVG: Price moved down, creating a gap above (between candle 3's low and candle 1's high)
+            # Entry triggers when BID price touches or enters the FVG zone (bid_high >= any part of FVG)
+            if bid_high >= midpoint:
+                self._log_autopsy(current_time, "entry_signal", {
+                    "direction": "short", "fvg_midpoint": float(midpoint), "fvg_top": float(fvg_top),
+                    "m15_bias": self.m15_bias,
+                })
+                return self._open_short(midpoint, fvg_top + Decimal("2.0"), current_time)
         return False
 
     def _open_long(self, midpoint: Decimal, sl_price: Decimal, current_time: datetime) -> bool:
@@ -459,6 +538,7 @@ class BacktestEngine:
                 })
         else:
             self.consecutive_losses = 0
+            self.fvg_manager.consecutive_losses = 0
         if self.current_equity > self.peak_equity:
             self.peak_equity = self.current_equity
         self.current_drawdown = (self.peak_equity - self.current_equity) / self.peak_equity
@@ -471,6 +551,8 @@ class BacktestEngine:
         )
         self.trades.append(trade)
         self.open_position = None
+        self.fvg_manager.open_positions_count = 0
+        self.fvg_manager.consecutive_losses = self.consecutive_losses
         self._log_autopsy(exit_time, f"{reason}_close", {
             "direction": pos.direction, "exit_price": float(exit_price),
             "pnl": float(pnl), "pnl_r": float(pnl_r),

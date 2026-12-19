@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Aureon — Institutional HFT M5/M1 FVG Trading Engine",
-  description: "Algorithmic XAUUSD trading dashboard with strict safety guardrails and institutional autopsy telemetry.",
+  title: "Aureon — Automated XAUUSD Quantitative Platform",
+  description: "Deterministic quantitative trading engine for XAUUSD with institutional-grade risk management, zero look-ahead bias, and comprehensive performance analytics.",
 };
 
 export default function RootLayout({
