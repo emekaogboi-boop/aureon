@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.30"
+#property version   "2.31"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -16,7 +16,7 @@
 #include "..\Include\NewsGuard.mqh"
 
 input group "=== Aureon Multi-Strategy Configuration ==="
-input string   InpSymbol              = "XAUUSDm";
+input string   InpSymbol              = ""; // Blank = auto-bind to attached chart symbol (_Symbol)
 input string   InpExecutionMode       = "DEMO";
 input bool     InpAllowLiveTrading    = false;
 enum ENUM_ACCOUNT_PROFILE
@@ -61,6 +61,7 @@ int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0, g_beTriggerStrat02=0.0, g_beTriggerStrat03=0.0;
 bool g_beMovedStrat02=false, g_beMovedStrat03=false; int g_currentDay=-1;
 bool g_bridgeAlgoEnabled=true, g_bridgeS1=true, g_bridgeS2=true, g_bridgeS3=true;
+string g_activeSymbol="";
 
 double GetActiveRiskPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpRiskPropFirmPct : InpRiskPersonalPct; }
 double GetActiveDailyLossPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpDailyLossPropFirm : InpDailyLossPersonal; }
@@ -131,14 +132,16 @@ void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, strin
 
 int OnInit()
 {
+   g_activeSymbol = (g_activeSymbol == "" || g_activeSymbol == "AUTO") ? _Symbol : g_activeSymbol;
+   PrintFormat("Initializing Aureon v2.31 execution engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
-   g_marketData=new CMarketData(InpSymbol,PERIOD_M5);
+   g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
    double activeMaxSp23=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoS23 : maxSp23; g_marketStructure=new CMarketStructure(InpSwingLeft,InpSwingRight,InpDisplacementMult);
    g_fvgDetector=new CFVGDetector(0.30); g_fvgManager=new CFVGManager(InpMaxSpreadPoints,1,InpMaxTradesPerDay,InpConsecutiveLoss,InpTargetRR);
-   g_riskStrat01=new CRiskManager(InpSymbol,r,dl,dd,maxSp); g_riskStrat02=new CRiskManager(InpSymbol,r,dl,dd,maxSp); g_riskStrat03=new CRiskManager(InpSymbol,r,dl,dd,maxSp);
+   g_riskStrat01=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat02=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat03=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp);
    g_executionEngine=new CExecutionEngine(InpMagicNumber,20); g_safetyController=new CSafetyController(InpExecutionMode,InpAllowLiveTrading,InpConfirmLivePhrase);
-   g_breakRetest=new CBreakRetest(InpSymbol,r,InpTargetRR,activeMaxSp23,2,30); g_breakerBlock=new CBreakerBlock(InpSymbol,r,InpTargetRR,activeMaxSp23,2,30);
+   g_breakRetest=new CBreakRetest(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30); g_breakerBlock=new CBreakerBlock(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30);
    g_newsGuard=new CNewsGuard(InpNewsPreMinutes,InpNewsPostMinutes);
    g_posModTrade.SetExpertMagicNumber(InpMagicNumber);
    if(!g_safetyController.CanExecuteOrder()) return INIT_FAILED;
@@ -158,19 +161,19 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    MqlTick latestTick;
-   if(!SymbolInfoTick(InpSymbol,latestTick) || latestTick.bid<=0.0 || latestTick.ask<=0.0) return;
+   if(!SymbolInfoTick(g_activeSymbol,latestTick) || latestTick.bid<=0.0 || latestTick.ask<=0.0) return;
    if((TimeCurrent()-latestTick.time)>InpMaxTickAgeSec) return;
    datetime srvNow=TimeTradeServer();
    if(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.ShouldFlattenOpen(srvNow))
    {
-      int closedCnt=g_executionEngine.CloseAllForSymbol(InpSymbol,3);
-      int cancelCnt=g_executionEngine.CancelPendingForSymbol(InpSymbol,3);
+      int closedCnt=g_executionEngine.CloseAllForSymbol(g_activeSymbol,3);
+      int cancelCnt=g_executionEngine.CancelPendingForSymbol(g_activeSymbol,3);
       if(closedCnt>0) LogAutopsy(g_marketData.GetCurrentUTCTime(),"PORTFOLIO_ALL","CLOSED_BEFORE_HIGH_IMPACT_NEWS",g_marketData.GetSpreadPoints(),"NEUTRAL");
       if(cancelCnt>0) LogAutopsy(g_marketData.GetCurrentUTCTime(),"PORTFOLIO_ALL","CANCELLED_BEFORE_HIGH_IMPACT_NEWS",g_marketData.GetSpreadPoints(),"NEUTRAL");
       return;
    }
-   ManageBreakEven(InpSymbol,latestTick.bid,latestTick.ask);
-   datetime barTime=iTime(InpSymbol,PERIOD_M5,1);
+   ManageBreakEven(g_activeSymbol,latestTick.bid,latestTick.ask);
+   datetime barTime=iTime(g_activeSymbol,PERIOD_M5,1);
    if(barTime==g_lastEvaluatedBarTime) return;
    g_lastEvaluatedBarTime=barTime;
 
@@ -185,14 +188,14 @@ void OnTick()
    if(mdt.day_of_year!=g_currentDay) { g_currentDay=mdt.day_of_year; g_dayStartEquity=equity; }
    if(g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity)) return;
    if(InpAccountProfile==PROFILE_PROP_FIRM && g_riskStrat01.CheckMaxDrawdown(g_peakEquity,equity)) return;
-   if(GetGlobalOpenRiskPct(InpSymbol,equity)>=InpMaxOpenRiskPct) { LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,"NEUTRAL"); return; }
+   if(GetGlobalOpenRiskPct(g_activeSymbol,equity)>=InpMaxOpenRiskPct) { LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,"NEUTRAL"); return; }
    if(!g_marketData.IsWithinSession(utcNow)) return;
 
    MqlRates m15[], m5[]; ArraySetAsSeries(m15,true); ArraySetAsSeries(m5,true);
-   if(CopyRates(InpSymbol,PERIOD_M15,1,100,m15)<=0 || CopyRates(InpSymbol,PERIOD_M5,1,20,m5)<=0) return;
+   if(CopyRates(g_activeSymbol,PERIOD_M15,1,100,m15)<=0 || CopyRates(g_activeSymbol,PERIOD_M5,1,20,m5)<=0) return;
    string bias=g_marketStructure.DetermineM15Bias(m15);
 
-   if(InpEnableStrat01 && g_bridgeS1 && !HasStrategyExposure(InpSymbol,"STRAT_01_FVG") && g_riskStrat01.ValidateSpread(spreadPts))
+   if(InpEnableStrat01 && g_bridgeS1 && !HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG") && g_riskStrat01.ValidateSpread(spreadPts))
    {
       FairValueGapStruct bFvg[], aFvg[]; string sB="BID", sA="ASK", tf="M5";
       g_fvgDetector.DetectFVGs(m5,sB,tf,bFvg); g_fvgDetector.DetectFVGs(m5,sA,tf,aFvg);
@@ -202,28 +205,28 @@ void OnTick()
          if(g_fvgManager.EvaluateExecutionGate(bFvg[i],latestTick.ask,latestTick.bid,spreadPts,bias,utcNow,entry,sl,tp))
          {
             double lots=g_riskStrat01.CalculateLotSize(equity,entry,sl);
-            bool ok=(bFvg[i].direction=="BULLISH") ? g_executionEngine.Buy(InpSymbol,lots,latestTick.ask,sl,tp,"STRAT_01_FVG") : g_executionEngine.Sell(InpSymbol,lots,latestTick.bid,sl,tp,"STRAT_01_FVG");
+            bool ok=(bFvg[i].direction=="BULLISH") ? g_executionEngine.Buy(g_activeSymbol,lots,latestTick.ask,sl,tp,"STRAT_01_FVG") : g_executionEngine.Sell(g_activeSymbol,lots,latestTick.bid,sl,tp,"STRAT_01_FVG");
             if(ok) { LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_filled",spreadPts,bias); break; }
          }
       }
    }
-   if(InpEnableStrat02 && g_bridgeS2 && !HasStrategyExposure(InpSymbol,"STRAT_02_BR"))
+   if(InpEnableStrat02 && g_bridgeS2 && !HasStrategyExposure(g_activeSymbol,"STRAT_02_BR"))
    {
       BreakRetestSignal s2=g_breakRetest.Evaluate(utcNow,latestTick.bid,latestTick.ask);
       if(s2.valid)
       {
          double lots=g_riskStrat02.CalculateLotSize(equity,s2.entryPrice,s2.stopLoss);
-         bool ok=(s2.direction==1) ? g_executionEngine.Buy(InpSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR") : g_executionEngine.Sell(InpSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR");
+         bool ok=(s2.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR") : g_executionEngine.Sell(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR");
          if(ok) { g_beTriggerStrat02=s2.beTriggerPrice; g_beMovedStrat02=false; LogAutopsy(utcNow,"STRAT_02_BREAK_RETEST","entry_filled",spreadPts,bias); }
       }
    }
-   if(InpEnableStrat03 && g_bridgeS3 && !HasStrategyExposure(InpSymbol,"STRAT_03_BB"))
+   if(InpEnableStrat03 && g_bridgeS3 && !HasStrategyExposure(g_activeSymbol,"STRAT_03_BB"))
    {
       BreakerSignal s3=g_breakerBlock.Evaluate(utcNow,latestTick.bid,latestTick.ask);
       if(s3.valid)
       {
          double lots=g_riskStrat03.CalculateLotSize(equity,s3.entryPrice,s3.stopLoss);
-         bool ok=(s3.direction==1) ? g_executionEngine.Buy(InpSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB") : g_executionEngine.Sell(InpSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB");
+         bool ok=(s3.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB") : g_executionEngine.Sell(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB");
          if(ok) { g_beTriggerStrat03=s3.beTriggerPrice; g_beMovedStrat03=false; LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_filled",spreadPts,bias); }
       }
    }
