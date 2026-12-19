@@ -19,16 +19,18 @@ _runtime_config: Dict[str, Any] = {
     'bias_tf': 'M15',
     'setup_tf': 'M5',
     'refinement_tf': 'M1',
-    'risk_per_trade_pct': 0.25,
-    'daily_loss_limit_pct': 1.0,
+    'account_profile': 'PERSONAL_LIVE',
+    'risk_per_trade_pct': 1.00,
+    'daily_loss_limit_pct': 10.0,
     'max_drawdown_pct': 5.0,
-    'max_open_positions': 1,
+    'enforce_max_drawdown': False,
+    'max_open_positions': 3,
     'max_trades_per_day': 5,
     'consecutive_loss_pause': 3,
     'target_rr': 2.0,
     'max_spread_points': 500,  # XAUUSD 3-decimal: 0.5 points * 1000 = 500 spread_points; typical spreads 300-400
-    'session_start_utc': '07:00',
-    'session_end_utc': '17:00'
+    'session_start_utc': '00:00',
+    'session_end_utc': '23:59'
 }
 
 def _get_active_config() -> StrategyConfig:

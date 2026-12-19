@@ -10,35 +10,34 @@
 class CMarketData
 {
 private:
-   string   m_symbol;
+   string          m_symbol;
    ENUM_TIMEFRAMES m_timeframe;
+   int             m_startMinutes;
+   int             m_endMinutes;
 
 public:
-   CMarketData(string symbol = "XAUUSD", ENUM_TIMEFRAMES tf = PERIOD_M5)
+   CMarketData(string symbol = "XAUUSDm", ENUM_TIMEFRAMES tf = PERIOD_M5, int startHour = 0, int endHour = 24)
    {
       m_symbol = symbol;
       m_timeframe = tf;
+      m_startMinutes = startHour * 60;
+      m_endMinutes = endHour * 60;
    }
 
-   // Strict UTC time retrieval using TimeGMT()
    datetime GetCurrentUTCTime()
    {
       return TimeGMT();
    }
 
-   // Session window filter (07:00 - 17:00 UTC)
    bool IsWithinSession(datetime utcTime)
    {
       MqlDateTime dt;
       TimeToStruct(utcTime, dt);
-      // Construct total minutes from midnight UTC
+      if(dt.day_of_week == 0 || dt.day_of_week == 6) return false;
       int totalMinutes = dt.hour * 60 + dt.min;
-      int startMinutes = 7 * 60;   // 07:00 UTC
-      int endMinutes = 17 * 60;     // 17:00 UTC
-      return (totalMinutes >= startMinutes && totalMinutes < endMinutes);
+      return (totalMinutes >= m_startMinutes && totalMinutes < m_endMinutes);
    }
 
-   // Spread calculation in points (using separate BID and ASK)
    int GetSpreadPoints()
    {
       double ask = SymbolInfoDouble(m_symbol, SYMBOL_ASK);
@@ -53,12 +52,11 @@ public:
       MqlRates rates[];
       ArraySetAsSeries(rates, true);
       if(CopyRates(m_symbol, m_timeframe, shift, 1, rates) <= 0) return 0.0;
-      return rates[0].close; // or open/high/low as needed
+      return rates[0].close;
    }
 
    double GetAsk(int shift)
    {
-      // Calculate Ask = Bid + Spread using GetSpreadPoints()
       double bid = GetBid(shift);
       int spreadPoints = GetSpreadPoints();
       double point = SymbolInfoDouble(m_symbol, SYMBOL_POINT);

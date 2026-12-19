@@ -1,4 +1,12 @@
-﻿export interface BotStatusRow {
+export type GateState =
+  | "ARMED"
+  | "PAUSED"
+  | "EMERGENCY_STOP"
+  | "DAILY_LOSS_HALT"
+  | "MAX_DD_HALT"
+  | "STALE_FEED";
+
+export interface BotStatusRow {
   id: string;
   symbol: string;
   account_login: number;
@@ -13,6 +21,12 @@
   open_positions: number;
   active_strategy: string;
   last_heartbeat_utc: string;
+  risk_profile?: "PERSONAL_LIVE" | "PROP_FIRM";
+  daily_loss_limit_pct?: number;
+  max_dd_limit_pct?: number;
+  open_risk_pct?: number;
+  gate_state?: GateState;
+  emergency_stop?: boolean;
 }
 
 export interface StrategyControlRow {
@@ -96,9 +110,9 @@ export async function fetchBotTelemetry(): Promise<{
         symbol: "XAUUSDm",
         account_login: 486499678,
         execution_mode: "DEMO",
-        algo_enabled: true,
-        balance: 100000,
-        equity: 100000,
+        algo_enabled: false,
+        balance: 1000,
+        equity: 1000,
         daily_pnl: 0,
         daily_pnl_pct: 0,
         drawdown_pct: 0,
@@ -106,6 +120,10 @@ export async function fetchBotTelemetry(): Promise<{
         open_positions: 0,
         active_strategy: "PORTFOLIO_ALL",
         last_heartbeat_utc: new Date().toISOString(),
+        risk_profile: "PERSONAL_LIVE",
+        daily_loss_limit_pct: 10.0,
+        max_dd_limit_pct: 0,
+        open_risk_pct: 0,
       },
       controls,
       trades,
@@ -113,7 +131,6 @@ export async function fetchBotTelemetry(): Promise<{
     };
   }
 
-  // Fallback to local FastAPI when running offline
   const [cfgRes, trdRes] = await Promise.all([
     fetch(`${LOCAL_API_URL}/api/config`, { cache: "no-store" }),
     fetch(`${LOCAL_API_URL}/api/trades`, { cache: "no-store" }),
@@ -127,9 +144,9 @@ export async function fetchBotTelemetry(): Promise<{
       symbol: cfg.symbol ?? "XAUUSDm",
       account_login: 486499678,
       execution_mode: cfg.execution_mode ?? "DEMO",
-      algo_enabled: true,
-      balance: 100000,
-      equity: 100000,
+      algo_enabled: false,
+      balance: 1000,
+      equity: 1000,
       daily_pnl: 0,
       daily_pnl_pct: 0,
       drawdown_pct: 0,
@@ -137,33 +154,37 @@ export async function fetchBotTelemetry(): Promise<{
       open_positions: 0,
       active_strategy: "PORTFOLIO_ALL",
       last_heartbeat_utc: new Date().toISOString(),
+      risk_profile: "PERSONAL_LIVE",
+      daily_loss_limit_pct: 10.0,
+      max_dd_limit_pct: 0,
+      open_risk_pct: 0,
     },
     controls: [
       {
         strategy_id: "STRAT_01_LIQUIDITY_CHOCH_FVG",
-        display_name: "STRAT 01 — Liquidity CHoCH + FVG",
+        display_name: "STRAT 01 ? Liquidity CHoCH + FVG",
         enabled: true,
-        risk_per_trade_pct: 0.25,
+        risk_per_trade_pct: 1.0,
         max_trades_per_day: 5,
         max_spread_points: 500,
         updated_at_utc: new Date().toISOString(),
       },
       {
         strategy_id: "STRAT_02_BREAK_RETEST",
-        display_name: "STRAT 02 — Structure Break & Retest",
+        display_name: "STRAT 02 ? Structure Break & Retest",
         enabled: true,
-        risk_per_trade_pct: 0.2,
-        max_trades_per_day: 2,
-        max_spread_points: 300,
+        risk_per_trade_pct: 1.0,
+        max_trades_per_day: 3,
+        max_spread_points: 350,
         updated_at_utc: new Date().toISOString(),
       },
       {
         strategy_id: "STRAT_03_BREAKER_BLOCK",
-        display_name: "STRAT 03 — Failed OB Breaker Block",
+        display_name: "STRAT 03 ? Failed OB Breaker Block",
         enabled: true,
-        risk_per_trade_pct: 0.2,
-        max_trades_per_day: 2,
-        max_spread_points: 300,
+        risk_per_trade_pct: 1.0,
+        max_trades_per_day: 3,
+        max_spread_points: 350,
         updated_at_utc: new Date().toISOString(),
       },
     ],
@@ -214,5 +235,25 @@ export async function updateMasterAlgoEnabled(algoEnabled: boolean): Promise<voi
   });
   if (!res.ok) {
     throw new Error("Failed to update master algo state");
+  }
+}
+
+export async function triggerEmergencyStop(): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const now = new Date().toISOString();
+  const [statusRes, stratRes] = await Promise.all([
+    fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=eq.aureon_xauusd_primary`, {
+      method: "PATCH",
+      headers: supabaseHeaders(),
+      body: JSON.stringify({ algo_enabled: false }),
+    }),
+    fetch(`${SUPABASE_URL}/rest/v1/strategy_controls?strategy_id=neq.NONE`, {
+      method: "PATCH",
+      headers: supabaseHeaders(),
+      body: JSON.stringify({ enabled: false, updated_at_utc: now }),
+    }),
+  ]);
+  if (!statusRes.ok || !stratRes.ok) {
+    throw new Error("Emergency stop sync failed");
   }
 }

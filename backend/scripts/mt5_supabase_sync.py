@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 import shutil
 import tempfile
@@ -18,33 +18,35 @@ SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT
 SYMBOL = os.getenv("AUREON_SYMBOL", "XAUUSDm")
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
+STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
 
 
-def find_autopsy_file() -> Path | None:
+def find_mql5_files_dir() -> Path | None:
     appdata = os.getenv("APPDATA", "")
     if not appdata:
         return None
     term_root = Path(appdata) / "MetaQuotes" / "Terminal"
     if not term_root.exists():
         return None
-    candidates = list(term_root.glob("*/MQL5/Files/aureon_autopsy.jsonl"))
+    candidates = list(term_root.glob("*/MQL5/Files"))
     if not candidates:
         return None
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
-def supabase_request(method: str, path: str, payload: dict | list, prefer: str = "return=minimal") -> None:
+def supabase_request(method: str, path: str, payload: dict | list | None = None, prefer: str = "return=minimal"):
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
         raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.")
     url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/{path}"
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("apikey", SUPABASE_SERVICE_KEY)
     req.add_header("Authorization", f"Bearer {SUPABASE_SERVICE_KEY}")
     req.add_header("Content-Type", "application/json")
     req.add_header("Prefer", prefer)
     with urllib.request.urlopen(req, timeout=10) as resp:
-        resp.read()
+        raw = resp.read().decode("utf-8", errors="ignore")
+        return json.loads(raw) if raw else None
 
 
 def strategy_from_comment(comment: str) -> str:
@@ -54,6 +56,56 @@ def strategy_from_comment(comment: str) -> str:
     if "STRAT_03" in upper:
         return "STRAT_03_BREAKER_BLOCK"
     return "STRAT_01_LIQUIDITY_CHOCH_FVG"
+
+
+def compute_open_risk_pct(positions: list, equity: float) -> float:
+    if equity <= 0.0:
+        return 0.0
+    sym_info = mt5.symbol_info(SYMBOL)
+    tick_val = float(getattr(sym_info, "trade_tick_value", 0.0) or 0.0)
+    tick_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
+    total_risk_usd = 0.0
+    for p in positions:
+        if int(p.magic) != MAGIC_NUMBER:
+            continue
+        sl = float(p.sl)
+        entry = float(p.price_open)
+        lots = float(p.volume)
+        if sl <= 0.0:
+            total_risk_usd += equity * 0.01
+        elif tick_val > 0.0 and tick_size > 0.0:
+            total_risk_usd += (abs(entry - sl) / tick_size) * tick_val * lots
+        else:
+            total_risk_usd += abs(entry - sl) * 100.0 * lots
+    return round((total_risk_usd / equity) * 100.0, 4)
+
+
+def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float) -> None:
+    if files_dir is None:
+        return
+    strat_map = {"STRAT_01": True, "STRAT_02": True, "STRAT_03": True}
+    for row in controls:
+        sid = str(row.get("strategy_id", ""))
+        if "STRAT_01" in sid:
+            strat_map["STRAT_01"] = bool(row.get("enabled", True))
+        elif "STRAT_02" in sid:
+            strat_map["STRAT_02"] = bool(row.get("enabled", True))
+        elif "STRAT_03" in sid:
+            strat_map["STRAT_03"] = bool(row.get("enabled", True))
+    gate_doc = {
+        "updated_utc": datetime.now(timezone.utc).isoformat(),
+        "algo_enabled": bool(algo_enabled and not stale_tick),
+        "stale_tick": bool(stale_tick),
+        "open_risk_pct": open_risk_pct,
+        "max_open_risk_pct": 3.0,
+        "strat_01_enabled": strat_map["STRAT_01"],
+        "strat_02_enabled": strat_map["STRAT_02"],
+        "strat_03_enabled": strat_map["STRAT_03"],
+    }
+    target = files_dir / "aureon_gate_state.json"
+    tmp = files_dir / "aureon_gate_state.tmp"
+    tmp.write_text(json.dumps(gate_doc, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(target)
 
 
 def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
@@ -96,15 +148,27 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     balance = float(acct.balance)
     equity = float(acct.equity)
     account_login = int(acct.login)
-    algo_enabled = bool(acct.trade_allowed)
+    terminal_algo = bool(acct.trade_allowed)
+
+    remote_status = supabase_request("GET", "bot_status?id=eq.aureon_xauusd_primary&select=algo_enabled") or []
+    remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled") or []
+    cloud_algo = bool(remote_status[0].get("algo_enabled", True)) if remote_status else True
+    algo_enabled = terminal_algo and cloud_algo
 
     tick = mt5.symbol_info_tick(SYMBOL)
     spread_points = 0
+    stale_tick = True
     if tick is not None and tick.bid > 0 and tick.ask > 0:
         spread_points = int(round((tick.ask - tick.bid) * 1000.0))
+        tick_age = max(0, int(time.time()) - int(tick.time))
+        stale_tick = tick_age > STALE_TICK_MAX_SEC
 
     positions = mt5.positions_get(symbol=SYMBOL) or []
     open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
+    open_risk_pct = compute_open_risk_pct(positions, equity)
+
+    files_dir = find_mql5_files_dir()
+    write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct)
 
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
@@ -173,28 +237,29 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     }
     supabase_request("PATCH", "bot_status?id=eq.aureon_xauusd_primary", status_payload)
 
-    autopsy_path = find_autopsy_file()
-    if autopsy_path is not None and autopsy_path.exists():
-        new_lines, autopsy_offset = read_autopsy_lines_shared(autopsy_path, autopsy_offset)
-        events = []
-        for raw in new_lines[-50:]:
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                item = json.loads(raw)
-                events.append({
-                    "strategy_id": item.get("strategy", "PORTFOLIO_ALL"),
-                    "event_type": item.get("event", "tick_evaluated"),
-                    "bias": item.get("bias", "NEUTRAL"),
-                    "spread_points": int(item.get("spread", spread_points)),
-                    "reason": item.get("event", ""),
-                    "metadata": item,
-                })
-            except json.JSONDecodeError:
-                continue
-        if events:
-            supabase_request("POST", "autopsy_events", events)
+    if files_dir is not None:
+        autopsy_path = files_dir / "aureon_autopsy.jsonl"
+        if autopsy_path.exists():
+            new_lines, autopsy_offset = read_autopsy_lines_shared(autopsy_path, autopsy_offset)
+            events = []
+            for raw in new_lines[-50:]:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    item = json.loads(raw)
+                    events.append({
+                        "strategy_id": item.get("strategy", "PORTFOLIO_ALL"),
+                        "event_type": item.get("event", "tick_evaluated"),
+                        "bias": item.get("bias", "NEUTRAL"),
+                        "spread_points": int(item.get("spread", spread_points)),
+                        "reason": item.get("event", ""),
+                        "metadata": item,
+                    })
+                except json.JSONDecodeError:
+                    continue
+            if events:
+                supabase_request("POST", "autopsy_events", events)
 
     return peak_equity, day_start_equity, current_day, autopsy_offset
 
