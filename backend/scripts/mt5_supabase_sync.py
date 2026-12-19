@@ -79,73 +79,75 @@ def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[
 
 
 def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object, autopsy_offset: int) -> tuple[float, float, object, int]:
+    if mt5 is None:
+        raise RuntimeError("MetaTrader5 Python package is not installed in active environment.")
+    if not mt5.initialize():
+        raise RuntimeError(f"MetaTrader 5 terminal unavailable ({mt5.last_error()}); skipping Supabase status write.")
+
+    acct = mt5.account_info()
+    if acct is None or float(acct.equity) <= 0.0:
+        raise RuntimeError("MetaTrader 5 account info unavailable; preserving last persisted equity.")
+
     now_utc = datetime.now(timezone.utc)
     if current_day != now_utc.date():
         current_day = now_utc.date()
         day_start_equity = 0.0
 
-    balance = 100000.0
-    equity = 100000.0
+    balance = float(acct.balance)
+    equity = float(acct.equity)
+    account_login = int(acct.login)
+    algo_enabled = bool(acct.trade_allowed)
+
+    tick = mt5.symbol_info_tick(SYMBOL)
     spread_points = 0
-    open_positions = 0
-    algo_enabled = True
-    account_login = 486499678
+    if tick is not None and tick.bid > 0 and tick.ask > 0:
+        spread_points = int(round((tick.ask - tick.bid) * 1000.0))
 
-    if mt5 is not None and mt5.initialize():
-        acct = mt5.account_info()
-        tick = mt5.symbol_info_tick(SYMBOL)
-        positions = mt5.positions_get(symbol=SYMBOL) or []
-        if acct is not None:
-            balance = float(acct.balance)
-            equity = float(acct.equity)
-            account_login = int(acct.login)
-            algo_enabled = bool(acct.trade_allowed)
-        if tick is not None and tick.bid > 0 and tick.ask > 0:
-            spread_points = int(round((tick.ask - tick.bid) * 1000.0))
-        open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
+    positions = mt5.positions_get(symbol=SYMBOL) or []
+    open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
 
-        for p in positions:
-            if int(p.magic) != MAGIC_NUMBER:
-                continue
-            direction = "LONG" if int(p.type) == mt5.POSITION_TYPE_BUY else "SHORT"
-            be_armed = (direction == "LONG" and p.sl >= p.price_open) or (direction == "SHORT" and 0 < p.sl <= p.price_open)
-            trade_row = {
-                "ticket": int(p.ticket),
-                "strategy_id": strategy_from_comment(p.comment),
-                "symbol": SYMBOL,
-                "execution_mode": "DEMO",
-                "direction": direction,
-                "lots": round(float(p.volume), 2),
-                "entry_price": round(float(p.price_open), 5),
-                "stop_loss": round(float(p.sl), 5),
-                "take_profit": round(float(p.tp), 5),
-                "pnl": round(float(p.profit), 2),
-                "breakeven_armed": bool(be_armed),
-                "status": "OPEN",
-                "opened_at_utc": datetime.fromtimestamp(int(p.time), tz=timezone.utc).isoformat(),
-            }
-            supabase_request("POST", "trades?on_conflict=ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
+    for p in positions:
+        if int(p.magic) != MAGIC_NUMBER:
+            continue
+        direction = "LONG" if int(p.type) == mt5.POSITION_TYPE_BUY else "SHORT"
+        be_armed = (direction == "LONG" and p.sl >= p.price_open) or (direction == "SHORT" and 0 < p.sl <= p.price_open)
+        trade_row = {
+            "ticket": int(p.ticket),
+            "strategy_id": strategy_from_comment(p.comment),
+            "symbol": SYMBOL,
+            "execution_mode": "DEMO",
+            "direction": direction,
+            "lots": round(float(p.volume), 2),
+            "entry_price": round(float(p.price_open), 5),
+            "stop_loss": round(float(p.sl), 5),
+            "take_profit": round(float(p.tp), 5),
+            "pnl": round(float(p.profit), 2),
+            "breakeven_armed": bool(be_armed),
+            "status": "OPEN",
+            "opened_at_utc": datetime.fromtimestamp(int(p.time), tz=timezone.utc).isoformat(),
+        }
+        supabase_request("POST", "trades?on_conflict=ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
 
-        deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
-        for d in deals:
-            if int(d.magic) != MAGIC_NUMBER or int(d.entry) != mt5.DEAL_ENTRY_OUT:
-                continue
-            closed_row = {
-                "ticket": int(d.position_id),
-                "strategy_id": strategy_from_comment(d.comment),
-                "symbol": SYMBOL,
-                "execution_mode": "DEMO",
-                "direction": "SHORT" if int(d.type) == mt5.DEAL_TYPE_BUY else "LONG",
-                "lots": round(float(d.volume), 2),
-                "entry_price": round(float(d.price), 5),
-                "stop_loss": 0.0,
-                "take_profit": 0.0,
-                "exit_price": round(float(d.price), 5),
-                "pnl": round(float(d.profit), 2),
-                "status": "CLOSED",
-                "closed_at_utc": datetime.fromtimestamp(int(d.time), tz=timezone.utc).isoformat(),
-            }
-            supabase_request("POST", "trades?on_conflict=ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
+    deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
+    for d in deals:
+        if int(d.magic) != MAGIC_NUMBER or int(d.entry) != mt5.DEAL_ENTRY_OUT:
+            continue
+        closed_row = {
+            "ticket": int(d.position_id),
+            "strategy_id": strategy_from_comment(d.comment),
+            "symbol": SYMBOL,
+            "execution_mode": "DEMO",
+            "direction": "SHORT" if int(d.type) == mt5.DEAL_TYPE_BUY else "LONG",
+            "lots": round(float(d.volume), 2),
+            "entry_price": round(float(d.price), 5),
+            "stop_loss": 0.0,
+            "take_profit": 0.0,
+            "exit_price": round(float(d.price), 5),
+            "pnl": round(float(d.profit), 2),
+            "status": "CLOSED",
+            "closed_at_utc": datetime.fromtimestamp(int(d.time), tz=timezone.utc).isoformat(),
+        }
+        supabase_request("POST", "trades?on_conflict=ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
 
     if day_start_equity <= 0.0:
         day_start_equity = equity
