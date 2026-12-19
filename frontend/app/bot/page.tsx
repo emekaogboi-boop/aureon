@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BotStatusRow, GateState, StrategyControlRow, TradeJournalRow, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled, updateStrategyEnabled } from "@/src/lib/supabase";
+import { BotStatusRow, GateState, StrategyControlRow, TradeJournalRow, applyRiskProfile, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled, updateStrategyEnabled } from "@/src/lib/supabase";
 import { Activity, AlertOctagon, ChevronDown, ChevronUp, Power, RefreshCw, ShieldCheck } from "lucide-react";
 
 const GATE_META: Record<GateState, { label: string; desc: string; badge: string }> = {
@@ -88,6 +88,21 @@ export default function MobileBotTelemetryPage() {
     }
   };
 
+  const handleProfileSwitch = async (profile: "PERSONAL_LIVE" | "PROP_FIRM") => {
+    const nextRisk = profile === "PROP_FIRM" ? 0.5 : 1.0;
+    const nextDailyPct = profile === "PROP_FIRM" ? 1.5 : 10.0;
+    setBusyId(profile);
+    try {
+      await applyRiskProfile(profile);
+      setControls((prev) => prev.map((c) => ({ ...c, risk_per_trade_pct: nextRisk })));
+      setStatus((prev) => (prev ? { ...prev, risk_profile: profile, daily_loss_limit_pct: nextDailyPct } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Profile switch failed");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const fmtUsd = (v: number) => (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
   const heartbeatAgeSec = status?.last_heartbeat_utc ? Math.max(0, Math.floor((Date.now() - new Date(status.last_heartbeat_utc).getTime()) / 1000)) : 0;
 
@@ -158,7 +173,13 @@ export default function MobileBotTelemetryPage() {
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-3"><h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />Strategy Controls</h2><span className="text-[11px] text-slate-500 font-mono">Concurrent Anytime</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="text-sm font-bold uppercase tracking-wide flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-[#1D4ED8]" />Strategy Controls</h2>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={() => handleProfileSwitch("PERSONAL_LIVE")} disabled={busyId !== null} className={"px-2.5 py-1 rounded text-[11px] font-mono font-semibold " + ((controls[0]?.risk_per_trade_pct ?? 1.0) >= 0.9 ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-slate-600")}>Std 1.0%</button>
+              <button type="button" onClick={() => handleProfileSwitch("PROP_FIRM")} disabled={busyId !== null} className={"px-2.5 py-1 rounded text-[11px] font-mono font-semibold " + ((controls[0]?.risk_per_trade_pct ?? 1.0) < 0.9 ? "bg-[#0B1F3A] text-white" : "bg-slate-100 text-slate-600")}>Prop 0.5%</button>
+            </div>
+          </div>
           <div className="space-y-2.5">
             {controls.map((c) => {
               const isOpen = expandedId === c.strategy_id;

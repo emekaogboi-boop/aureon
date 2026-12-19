@@ -257,3 +257,17 @@ export async function triggerEmergencyStop(): Promise<void> {
     throw new Error("Emergency stop sync failed");
   }
 }
+
+export async function applyRiskProfile(profile: "PERSONAL_LIVE" | "PROP_FIRM"): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const risk = profile === "PROP_FIRM" ? 0.5 : 1.0;
+  const now = new Date().toISOString();
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/strategy_controls?strategy_id=neq.NONE`, {
+    method: "PATCH",
+    headers: supabaseHeaders(),
+    body: JSON.stringify({ risk_per_trade_pct: risk, updated_at_utc: now }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to apply ${profile} risk profile`);
+  }
+}
