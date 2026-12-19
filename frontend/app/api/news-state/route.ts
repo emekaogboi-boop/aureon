@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 
 const FEED_URLS = [
   "https://nfs.faireconomy" + ".media/ff_calendar_thisweek.json",
+  "https://cdn-nfs.faireconomy" + ".media/ff_calendar_thisweek.json",
   "https://nfs.faireconomy" + ".media/ff_calendar_nextweek.json",
 ];
 
