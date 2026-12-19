@@ -57,7 +57,7 @@ def run_strategy_backtest(
             candidates.append({
                 "strategy_id": "STRAT_01_LIQUIDITY_CHOCH_FVG", "timestamp_utc": t.entry_time,
                 "direction": t.direction, "entry_price": float(t.entry_price),
-                "stop_loss": float(t.sl_price), "take_profit": float(t.tp_price),
+                "stop_loss": float(t.exit_price), "take_profit": float(t.exit_price),
                 "be_trigger": None, "risk_pct": float(config.risk_per_trade_pct) / 100.0,
                 "native_trade": t,
             })
