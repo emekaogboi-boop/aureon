@@ -27,13 +27,13 @@ export default function Navigation() {
 
   const allNavItems = [
     { name: "Bot Telemetry", href: "/bot", icon: Radio, cloud: true },
-    { name: "Command Center", href: "/", icon: ShieldCheck, cloud: false },
+    { name: "Command Center", href: "/dashboard", icon: ShieldCheck, cloud: true },
     { name: "Autopsy Log", href: "/autopsy", icon: Activity, cloud: false },
     { name: "Backtest Lab", href: "/backtest", icon: Terminal, cloud: false },
     { name: "Risk & Gate Controls", href: "/settings", icon: Sliders, cloud: false },
   ];
 
-  const navItems = isLocalHost ? allNavItems : allNavItems.filter((item) => item.cloud);
+  const navItems = allNavItems;
 
   return (
     <header className="bg-[#0B1F3A] border-b border-blue-900/40 text-slate-100 sticky top-0 z-50 shadow-md">

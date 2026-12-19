@@ -48,6 +48,7 @@ const FALLBACK_AUTOPSY: AutopsyItem[] = [
 
 export async function fetchOverview(): Promise<OverviewData> {
   try {
+    if (isRemoteCloudHost()) return FALLBACK_OVERVIEW;
     const res = await fetch(`${API_BASE}/api/overview`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error("Failed to fetch overview");
     return await res.json();
@@ -58,6 +59,7 @@ export async function fetchOverview(): Promise<OverviewData> {
 
 export async function fetchTrades(): Promise<Trade[]> {
   try {
+    if (isRemoteCloudHost()) return FALLBACK_TRADES;
     const res = await fetch(`${API_BASE}/api/trades`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error("Failed to fetch trades");
     return await res.json();
@@ -68,6 +70,7 @@ export async function fetchTrades(): Promise<Trade[]> {
 
 export async function fetchAutopsy(): Promise<AutopsyItem[]> {
   try {
+    if (isRemoteCloudHost()) return FALLBACK_AUTOPSY;
     const res = await fetch(`${API_BASE}/api/autopsy`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error("Failed to fetch autopsy");
      return await res.json();
@@ -77,6 +80,7 @@ export async function fetchAutopsy(): Promise<AutopsyItem[]> {
 }
 export async function fetchConfig(): Promise<ConfigData> {
   try {
+    if (isRemoteCloudHost()) return { allowLiveTrading: false, riskPerTradePct: 0.25, maxDailyLossPct: 1.0, maxDrawdownPct: 5.0, sessionStartUtc: "07:00", sessionEndUtc: "17:00", maxSpreadPts: 35.0 };
     const res = await fetch(`${API_BASE}/api/config`, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error("Failed to fetch config");
     return await res.json();
@@ -99,6 +103,7 @@ export async function updateConfig(config: Partial<ConfigData>, confirmKey?: str
     if (confirmKey) {
       headers["X-Aureon-Live-Confirm"] = confirmKey;
     }
+    if (isRemoteCloudHost()) return { allowLiveTrading: false, riskPerTradePct: 0.25, maxDailyLossPct: 1.0, maxDrawdownPct: 5.0, sessionStartUtc: "07:00", sessionEndUtc: "17:00", maxSpreadPts: 35.0 };
     const res = await fetch(`${API_BASE}/api/config`, {
       method: "PATCH",
       headers,
@@ -155,6 +160,8 @@ export interface ConfigData {
 }
 
 const API_BASE = "http://localhost:8000";
+const isRemoteCloudHost = (): boolean => typeof window !== "undefined" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1";
+
 
 const FALLBACK_OVERVIEW: OverviewData = {
   mode: "DEMO",
