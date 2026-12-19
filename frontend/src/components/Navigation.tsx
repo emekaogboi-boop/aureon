@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ShieldCheck, Activity, Terminal, Sliders, Menu, X, Cpu } from "lucide-react";
+import { Radio, ShieldCheck, Activity, Terminal, Sliders, Menu, X, Cpu } from "lucide-react";
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -21,6 +21,7 @@ export default function Navigation() {
   }, []);
 
   const navItems = [
+    { name: "Bot Telemetry", href: "/bot", icon: Radio },
     { name: "Command Center", href: "/", icon: ShieldCheck },
     { name: "Autopsy Log", href: "/autopsy", icon: Activity },
     { name: "Backtest Lab", href: "/backtest", icon: Terminal },
@@ -32,7 +33,7 @@ export default function Navigation() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo & Brand */}
-          <div className="flex items-center space-x-3">
+          <Link href="/bot" className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-lg bg-[#1D4ED8] flex items-center justify-center shadow-inner border border-blue-400/30">
               <Cpu className="w-6 h-6 text-white" />
             </div>
@@ -42,7 +43,7 @@ export default function Navigation() {
                 PROD v2.4
               </span>
             </div>
-          </div>
+          </Link>
 
           {/* Desktop Nav Items */}
           <nav className="hidden md:flex items-center space-x-1 lg:space-x-2">

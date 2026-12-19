@@ -1,14 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { fetchOverview, OverviewData } from "@/src/lib/api";
-import { TrendingUp, AlertTriangle } from "lucide-react";
+import { isSupabaseConfigured } from "@/src/lib/supabase";
+import { Radio, TrendingUp, AlertTriangle } from "lucide-react";
 
 export default function CommandCenter() {
+  const router = useRouter();
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const isRemoteHost =
+      typeof window !== "undefined" &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1";
+    if (isSupabaseConfigured && isRemoteHost) {
+      router.replace("/bot");
+      return;
+    }
     async function load() {
       try {
         const overview = await fetchOverview();
@@ -20,7 +32,7 @@ export default function CommandCenter() {
       }
     }
     load();
-  }, []);
+  }, [router]);
 
   if (loading) {
     return (
@@ -35,8 +47,21 @@ export default function CommandCenter() {
 
   if (!data) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <AlertTriangle className="h-12 w-12 text-[#DC2626] mx-auto" />
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center px-4">
+        <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <AlertTriangle className="h-10 w-10 text-[#DC2626] mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-[#0B1F3A]">Local Research API Offline</h2>
+          <p className="text-xs text-slate-600 mt-1 mb-5">
+            FastAPI (127.0.0.1:8000) is offline. Open Cloud Bot Telemetry for live MT5 status, P&L, and strategy toggles.
+          </p>
+          <Link
+            href="/bot"
+            className="inline-flex items-center justify-center space-x-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+          >
+            <Radio className="w-4 h-4" />
+            <span>Open Live Bot Telemetry</span>
+          </Link>
+        </div>
       </div>
     );
   }
