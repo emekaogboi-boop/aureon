@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -9,8 +9,13 @@ export default function Navigation() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [utcTime, setUtcTime] = useState<string>("");
+  const [isLocalHost, setIsLocalHost] = useState<boolean>(false);
 
   useEffect(() => {
+    setIsLocalHost(
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+    );
     const updateClock = () => {
       const now = new Date();
       setUtcTime(now.toISOString().replace("T", " ").substring(0, 19) + " UTC");
@@ -20,19 +25,20 @@ export default function Navigation() {
     return () => clearInterval(interval);
   }, []);
 
-  const navItems = [
-    { name: "Bot Telemetry", href: "/bot", icon: Radio },
-    { name: "Command Center", href: "/", icon: ShieldCheck },
-    { name: "Autopsy Log", href: "/autopsy", icon: Activity },
-    { name: "Backtest Lab", href: "/backtest", icon: Terminal },
-    { name: "Risk & Gate Controls", href: "/settings", icon: Sliders },
+  const allNavItems = [
+    { name: "Bot Telemetry", href: "/bot", icon: Radio, cloud: true },
+    { name: "Command Center", href: "/", icon: ShieldCheck, cloud: false },
+    { name: "Autopsy Log", href: "/autopsy", icon: Activity, cloud: false },
+    { name: "Backtest Lab", href: "/backtest", icon: Terminal, cloud: false },
+    { name: "Risk & Gate Controls", href: "/settings", icon: Sliders, cloud: false },
   ];
+
+  const navItems = isLocalHost ? allNavItems : allNavItems.filter((item) => item.cloud);
 
   return (
     <header className="bg-[#0B1F3A] border-b border-blue-900/40 text-slate-100 sticky top-0 z-50 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Logo & Brand */}
           <Link href="/bot" className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-lg bg-[#1D4ED8] flex items-center justify-center shadow-inner border border-blue-400/30">
               <Cpu className="w-6 h-6 text-white" />
@@ -45,7 +51,6 @@ export default function Navigation() {
             </div>
           </Link>
 
-          {/* Desktop Nav Items */}
           <nav className="hidden md:flex items-center space-x-1 lg:space-x-2">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -67,7 +72,6 @@ export default function Navigation() {
             })}
           </nav>
 
-          {/* UTC Clock & Live Mode indicator */}
           <div className="hidden lg:flex items-center space-x-4">
             <div className="text-xs font-mono text-slate-300 bg-slate-900/60 px-3 py-1.5 rounded-md border border-slate-700/50">
               {utcTime || "2026-12-21 15:00:00 UTC"}
@@ -78,7 +82,6 @@ export default function Navigation() {
             </div>
           </div>
 
-          {/* Mobile Menu Button */}
           <div className="md:hidden flex items-center">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -90,7 +93,6 @@ export default function Navigation() {
         </div>
       </div>
 
-      {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="md:hidden bg-[#0B1F3A] border-b border-blue-900/60 px-4 pt-2 pb-4 space-y-2">
           <div className="flex justify-between items-center py-2 px-3 bg-slate-900/60 rounded-md text-xs font-mono text-slate-300 mb-2">
