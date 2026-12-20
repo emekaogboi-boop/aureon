@@ -53,7 +53,7 @@ export default function LiveSetupRadarPanel() {
     return () => { active = false; clearInterval(timer); };
   }, []);
 
-  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm"];
+  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTEC_x100m"];
   const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0];
   const r = symbolsMap[activeKey];
   const s1BiasOk = r ? (r.m15_bias === "BULLISH" || r.m15_bias === "BEARISH") : false;

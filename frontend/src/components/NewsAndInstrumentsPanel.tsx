@@ -102,6 +102,22 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
       cap: "4,500 pts",
       open: openBySymbol("BTCUSD"),
     },
+    {
+      canonical: "EURUSD",
+      broker: "EURUSDm",
+      cls: "FOREX",
+      sched: "Mon-Fri 07:00-17:00 UTC",
+      cap: "25 pts",
+      open: openBySymbol("EURUSD"),
+    },
+    {
+      canonical: "NASDAQ100",
+      broker: "USTEC_x100m",
+      cls: "INDEX",
+      sched: "Mon-Fri 13:30-20:00 UTC",
+      cap: "300 pts",
+      open: openBySymbol("USTEC"),
+    },
   ];
 
   return (
