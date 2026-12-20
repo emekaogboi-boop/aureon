@@ -187,6 +187,8 @@ int OnInit()
    if(!g_safetyController.CanExecuteOrder()) return INIT_FAILED;
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
    g_autopsyFileHandle=FileOpen("aureon_autopsy.jsonl",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
+   datetime initUtc=g_marketData.GetCurrentUTCTime();
+   PublishRadarSnapshot(initUtc,"NEUTRAL",g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),true,false,"NONE",0.0,0.0);
    return INIT_SUCCEEDED;
 }
 
