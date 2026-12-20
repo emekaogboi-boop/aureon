@@ -24,7 +24,7 @@ export default function HomeLiveRadarPage() {
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<{ id: string; label: string; mt5_login: number }[]>([
     { id: "exness_demo_primary", label: "Exness Demo", mt5_login: 486499678 },
-    { id: "prop_eval_100k", label: "Prop 100K", mt5_login: 0 },
+    { id: "prop_eval_100k", label: "Prop", mt5_login: 0 },
   ]);
   const [selectedProfileId, setSelectedProfileId] = useState<string>("exness_demo_primary");
 
@@ -194,4 +194,5 @@ export default function HomeLiveRadarPage() {
     </div>
   );
 }
+
 

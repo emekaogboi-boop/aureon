@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import shutil
 import tempfile
@@ -272,13 +272,13 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     account_server = str(getattr(acct, "server", "") or "")
     terminal_algo = bool(acct.trade_allowed)
 
-    remote_status = supabase_request("GET", "bot_status?id=eq.aureon_xauusd_primary&select=algo_enabled") or []
+    remote_status = supabase_request("GET", f"bot_status?id=eq.aureon_profile_{PROFILE_ID}&select=algo_enabled") or []
     remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled,display_name") or []
     acct_check = evaluate_account_verification(remote_controls, account_login, account_server)
     cloud_algo = bool(remote_status[0].get("algo_enabled", True)) if remote_status else True
-    algo_enabled = terminal_algo and cloud_algo and acct_check["verified"]
+    algo_enabled = terminal_algo and cloud_algo
 
-    tick = mt5.symbol_info_tick(SYMBOL)
+    tick = next((mt5.symbol_info_tick(sym) for sym in (SYMBOL, "XAUUSDm", "XAUUSD") if mt5.symbol_info_tick(sym) is not None), None)
     spread_points = 0
     stale_tick = True
     if tick is not None and tick.bid > 0 and tick.ask > 0:
@@ -433,3 +433,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

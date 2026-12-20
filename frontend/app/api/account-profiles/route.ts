@@ -20,7 +20,7 @@ const DEFAULT_PROFILES = [
   },
   {
     id: "prop_eval_100k",
-    label: "Prop 100K",
+    label: "Prop",
     category: "PROP_EVALUATION",
     mt5_login: 0,
     mt5_server: "",
@@ -108,4 +108,5 @@ export async function POST(req: Request) {
   }
   return NextResponse.json({ ok: true, disarmed_on_switch: true, ...nextState });
 }
+
 

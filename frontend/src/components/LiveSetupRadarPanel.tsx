@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Radio } from "lucide-react";
@@ -58,7 +58,7 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     return () => { active = false; clearInterval(timer); };
   }, [profileId]);
 
-  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTEC_x100m"];
+  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTECm"];
   const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0];
   const r = symbolsMap[activeKey];
   const s1BiasOk = r ? (r.m15_bias === "BULLISH" || r.m15_bias === "BEARISH") : false;
@@ -142,3 +142,4 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     </div>
   );
 }
+
