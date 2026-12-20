@@ -20,7 +20,7 @@ except ImportError:
 
 SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
-SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm,EURUSDm,USTECm").split(",") if s.strip()]
+SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm,EURUSDm,USTEC_x100m").split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
