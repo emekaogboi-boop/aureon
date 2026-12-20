@@ -75,7 +75,7 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
             {r ? "LIVE M5" : status.replace(/_/g, " ")}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {keys.map((sym) => (
             <button key={sym} type="button" onClick={() => setSelectedSym(sym)} className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold ${activeKey === sym ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-[#64748B]"}`}>
               {sym}
@@ -142,5 +142,6 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     </div>
   );
 }
+
 
 
