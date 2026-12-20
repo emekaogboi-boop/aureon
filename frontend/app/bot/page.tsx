@@ -96,15 +96,24 @@ export default function HomeLiveRadarPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-12">
-      <div className="bg-[#0B1F3A] text-[#F8FAFC] px-4 py-5 shadow-sm">
-        <div className="mx-auto max-w-4xl flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2"><Activity className="h-5 w-5 text-[#1D4ED8]" /><h1 className="text-xl font-bold tracking-tight">Live Execution Radar</h1></div>
-            <p className="text-xs text-slate-300 mt-1 font-mono">{status?.symbol ?? "XAUUSDm"} &bull; Acct {status?.account_login ?? 486499678} &bull; {source === "supabase" ? "Cloud (" + heartbeatAgeSec + "s ago)" : "Local Node"}</p>
+      <div className="bg-white border-b border-slate-200 px-4 py-3.5">
+        <div className="mx-auto max-w-4xl flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className={"w-2 h-2 rounded-full shrink-0 " + (heartbeatAgeSec <= 120 ? "bg-[#16A34A]" : "bg-[#DC2626]")} />
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] truncate">Execution &amp; Radar Telemetry</h1>
+            </div>
+            <p className="text-[11px] text-[#64748B] mt-0.5 font-mono truncate">
+              MT5 #{status?.account_login ?? 486499678} &bull; {source === "supabase" ? "Synced " + heartbeatAgeSec + "s ago" : "Local Node"}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className={"px-2.5 py-1 rounded text-xs font-mono font-bold " + (isLive ? "bg-[#DC2626] text-white" : "bg-[#1D4ED8] text-white")}>{isLive ? "LIVE ACCOUNT" : "DEMO ACCOUNT"}</span>
-            <button onClick={loadTelemetry} aria-label="Refresh telemetry" className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#F8FAFC]"><RefreshCw className={"h-4 w-4 " + (loading ? "animate-spin" : "")} /></button>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={"px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border " + (isLive ? "bg-red-50 text-[#DC2626] border-[#DC2626]/30" : "bg-slate-100 text-[#0B1F3A] border-slate-200")}>
+              {isLive ? "LIVE" : "DEMO"}
+            </span>
+            <button onClick={loadTelemetry} aria-label="Refresh telemetry" className="p-2 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-[#0B1F3A]">
+              <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
+            </button>
           </div>
         </div>
       </div>
