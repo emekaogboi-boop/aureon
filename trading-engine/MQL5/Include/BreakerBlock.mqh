@@ -107,6 +107,14 @@ public:
       for(int i = 0; i < 8; i++) m_obs[i].active = false;
    }
 
+   bool IsBreakerActive() const { return m_breakerActive; }
+   int GetBreakerDir() const { return m_breakerDir; }
+   double GetBreakerLow() const { return m_breakerLow; }
+   double GetBreakerHigh() const { return m_breakerHigh; }
+   double GetBreakerMid() const { return m_breakerMid; }
+   bool IsM15Reacted() const { return m_m15Reacted; }
+   int GetH4Bias() const { return m_h4Bias; }
+
    BreakerSignal Evaluate(datetime utcNow, double bid, double ask)
    {
       BreakerSignal sig; sig.valid = false; sig.strategyId = "STRAT_03_BREAKER_BLOCK"; sig.riskPct = m_riskPct;

@@ -1,114 +1,99 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchOverview, OverviewData } from "@/src/lib/api";
-import { isSupabaseConfigured } from "@/src/lib/supabase";
+import { BotStatusRow, TradeJournalRow, fetchBotTelemetry } from "@/src/lib/supabase";
 import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
-import { Radio, TrendingUp, AlertTriangle } from "lucide-react";
+import LiveSetupRadarPanel from "@/src/components/LiveSetupRadarPanel";
+import { Radio, ShieldCheck, ArrowUpRight } from "lucide-react";
 
 export default function CommandCenter() {
-  const router = useRouter();
   const [data, setData] = useState<OverviewData | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<BotStatusRow | null>(null);
+  const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    
+    let active = true;
     async function load() {
-      try {
-        const overview = await fetchOverview();
-        setData(overview);
-      } catch (err) {
-        console.error("Failed to fetch overview:", err);
-      } finally {
-        setLoading(false);
+      const [ovRes, cloudRes] = await Promise.allSettled([fetchOverview(), fetchBotTelemetry()]);
+      if (!active) return;
+      if (ovRes.status === "fulfilled") setData(ovRes.value);
+      if (cloudRes.status === "fulfilled") {
+        setCloudStatus(cloudRes.value.status);
+        setTrades(cloudRes.value.trades);
       }
+      setLoading(false);
     }
     load();
-  }, [router]);
+    const timer = setInterval(load, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1D4ED8] mx-auto mb-4"></div>
-          <p className="text-sm text-slate-600">Loading dashboard...</p>
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#1D4ED8] mx-auto mb-3"></div>
+          <p className="text-xs font-mono text-[#64748B]">SYNCING AUREON COMMAND CENTER...</p>
         </div>
       </div>
     );
   }
 
-  if (!data) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center px-4">
-        <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <AlertTriangle className="h-10 w-10 text-[#DC2626] mx-auto mb-3" />
-          <h2 className="text-lg font-bold text-[#0B1F3A]">Local Research API Offline</h2>
-          <p className="text-xs text-slate-600 mt-1 mb-5">
-            FastAPI (127.0.0.1:8000) is offline. Open Cloud Bot Telemetry for live MT5 status, P&L, and strategy toggles.
-          </p>
-          <Link
-            href="/bot"
-            className="inline-flex items-center justify-center space-x-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
-          >
-            <Radio className="w-4 h-4" />
-            <span>Open Live Bot Telemetry</span>
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const closed = trades.filter((t) => t.status === "CLOSED");
+  const wins = closed.filter((t) => Number(t.pnl) > 0).length;
+  const winRate = data ? data.metrics.winRate : (closed.length > 0 ? (wins / closed.length) * 100 : 0);
+  const netPnl = data ? data.metrics.netPnl : (cloudStatus?.daily_pnl ?? 0);
+  const equity = cloudStatus?.equity ?? 1000;
+  const maxDd = data ? data.metrics.maxDrawdown : (cloudStatus?.drawdown_pct ?? 0);
+  const openPos = cloudStatus?.open_positions ?? trades.filter((t) => t.status === "OPEN").length;
 
-  const fmt = (v: number) => `$${v.toFixed(2)}`;
+  const fmt = (v: number) => (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
   const pct = (v: number) => `${v.toFixed(2)}%`;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold text-[#0B1F3A]">Command Center</h1>
-          <p className="text-sm text-slate-600 mt-2">M5/M1 FVG trading engine telemetry</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <span className="text-xs font-semibold text-slate-500 uppercase">Net P&L</span>
-            <p className={`text-2xl font-bold mt-2 ${data.metrics.netPnl >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>
-              {fmt(data.metrics.netPnl)}
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#1D4ED8]" />
+              <h1 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A]">Aureon Command Center</h1>
+            </div>
+            <p className="text-xs text-[#64748B] mt-1 font-mono">
+              {data ? "Hybrid Research + Cloud Telemetry" : "Cloud Live Telemetry Sync"} &bull; {cloudStatus?.symbol ?? "XAUUSDm"} &bull; Equity ${equity.toFixed(2)}
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <span className="text-xs font-semibold text-slate-500 uppercase">Win Rate</span>
-            <p className="text-2xl font-bold text-[#1D4ED8] mt-2">{pct(data.metrics.winRate)}</p>
+          <Link href="/bot" className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors">
+            <Radio className="w-3.5 h-3.5" />
+            <span>Execution Gate &amp; Controls</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            <span className="text-[11px] font-bold text-[#64748B] uppercase">{data ? "Net Research P&L" : "Daily Session P&L"}</span>
+            <p className={`text-xl sm:text-2xl font-mono font-bold mt-1.5 ${netPnl >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{fmt(netPnl)}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <span className="text-xs font-semibold text-slate-500 uppercase">Profit Factor</span>
-            <p className="text-2xl font-bold text-[#16A34A] mt-2">{data.metrics.profitFactor.toFixed(2)}x</p>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            <span className="text-[11px] font-bold text-[#64748B] uppercase">Win Rate ({closed.length} Closed)</span>
+            <p className="text-xl sm:text-2xl font-mono font-bold text-[#1D4ED8] mt-1.5">{pct(winRate)}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <span className="text-xs font-semibold text-slate-500 uppercase">Max Drawdown</span>
-            <p className="text-2xl font-bold text-slate-700 mt-2">{pct(data.metrics.maxDrawdown)}</p>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            <span className="text-[11px] font-bold text-[#64748B] uppercase">{data ? "Profit Factor" : "Open Positions"}</span>
+            <p className="text-xl sm:text-2xl font-mono font-bold text-[#16A34A] mt-1.5">{data ? `${data.metrics.profitFactor.toFixed(2)}x` : openPos}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
+            <span className="text-[11px] font-bold text-[#64748B] uppercase">Drawdown</span>
+            <p className="text-xl sm:text-2xl font-mono font-bold text-[#0B1F3A] mt-1.5">{pct(maxDd)}</p>
           </div>
         </div>
 
-        <NewsAndInstrumentsPanel />
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="text-sm font-semibold text-slate-600 mb-4">Expectancy</h3>
-            <p className="text-3xl font-bold text-[#1D4ED8]">{fmt(data.metrics.expectancy)}</p>
-            <p className="text-xs text-slate-500 mt-2">Mean outcome per trade</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="text-sm font-semibold text-slate-600 mb-4">Guard Rails</h3>
-            <div className="space-y-1 text-xs font-mono">
-              <div className="flex justify-between"><span>Risk:</span><span className="text-[#1D4ED8]">{pct(data.guardrails.riskPerTradePct)}</span></div>
-              <div className="flex justify-between"><span>Daily Loss:</span><span className="text-[#DC2626]">{pct(data.guardrails.maxDailyLossPct)}</span></div>
-              <div className="flex justify-between"><span>Max Spread:</span><span className="text-[#16A34A]">{data.guardrails.maxSpreadPts.toFixed(1)} pts</span></div>
-            </div>
-          </div>
-        </div>
+        <LiveSetupRadarPanel />
+        <NewsAndInstrumentsPanel trades={trades} />
       </div>
     </div>
   );

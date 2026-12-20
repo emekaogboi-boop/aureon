@@ -23,9 +23,10 @@ def main() -> int:
     start_dt = datetime(2021, 12, 18, 0, 0, tzinfo=timezone.utc)
     end_dt = datetime(2026, 12, 18, 23, 59, tzinfo=timezone.utc)
     initial_equity = Decimal("100000")
+    symbol = sys.argv[1].upper() if len(sys.argv) > 1 else "XAUUSD"
     data_dir = Path("data")
 
-    bid_m1, ask_m1, bid_m5, ask_m5, bid_m15, ask_m15 = load_parquet_data(data_dir, "XAUUSD")
+    bid_m1, ask_m1, bid_m5, ask_m5, bid_m15, ask_m15 = load_parquet_data(data_dir, symbol)
     if len(bid_m5) < 1000:
         print(f"Dataset only has {len(bid_m5)} M5 bars; wait for run_pipeline.py [4/4] to complete.")
         return 1
@@ -71,7 +72,7 @@ def main() -> int:
         )
 
     print("=" * len(header))
-    out_path = Path("data/backtests/five_year_summary.json")
+    out_path = Path("data/backtests/five_year_summary_{symbol}.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Saved summary report to {out_path}")

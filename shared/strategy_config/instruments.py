@@ -27,6 +27,8 @@ class InstrumentSpec:
     news_currencies: List[str] = field(default_factory=lambda: ["USD"])
     pre_event_minutes: int = 5
     post_event_minutes: int = 5
+    correlation_group: Optional[str] = None
+    max_group_positions: int = 1
 
 
 INSTRUMENT_REGISTRY: Dict[str, InstrumentSpec] = {
@@ -75,6 +77,54 @@ INSTRUMENT_REGISTRY: Dict[str, InstrumentSpec] = {
         trade_weekends=True,
         news_protection_enabled=True,
         news_currencies=["USD"],
+    ),
+    "EURUSD": InstrumentSpec(
+        canonical_symbol="EURUSD",
+        display_name="Euro / US Dollar",
+        asset_class="FOREX",
+        broker_aliases=["EURUSD", "EURUSDm", "EURUSD.a"],
+        enabled=True,
+        environment="DEMO",
+        point_size=0.00001,
+        contract_size=100000.0,
+        max_spread_points=25,
+        min_fvg_points=40,
+        min_stop_points=80,
+        max_stop_points=600,
+        displacement_atr_mult=1.5,
+        max_zone_age_bars=24,
+        risk_per_trade_pct=1.00,
+        max_open_positions=1,
+        session_start_utc="07:00",
+        session_end_utc="17:00",
+        trade_weekends=False,
+        news_protection_enabled=True,
+        news_currencies=["EUR", "USD"],
+    ),
+    "NASDAQ100": InstrumentSpec(
+        canonical_symbol="NASDAQ100",
+        display_name="US Tech 100 Index",
+        asset_class="INDICES",
+        broker_aliases=["USTEC", "USTECm", "NAS100", "NAS100m", "NDX", "US100"],
+        enabled=True,
+        environment="DEMO",
+        point_size=0.01,
+        contract_size=1.0,
+        max_spread_points=250,
+        min_fvg_points=800,
+        min_stop_points=1500,
+        max_stop_points=15000,
+        displacement_atr_mult=1.5,
+        max_zone_age_bars=24,
+        risk_per_trade_pct=1.00,
+        max_open_positions=1,
+        session_start_utc="13:30",
+        session_end_utc="20:00",
+        trade_weekends=False,
+        news_protection_enabled=True,
+        news_currencies=["USD"],
+        correlation_group="US_EQUITY_INDEX",
+        max_group_positions=1,
     ),
 }
 

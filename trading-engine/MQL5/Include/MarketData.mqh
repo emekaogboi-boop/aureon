@@ -28,12 +28,20 @@ public:
 
    datetime GetCurrentUTCTime() { return TimeGMT(); }
 
+   bool IsUSIndexSymbol()
+   {
+      string u = m_symbol;
+      StringToUpper(u);
+      return (StringFind(u, "USTEC") >= 0 || StringFind(u, "NAS100") >= 0 || StringFind(u, "US500") >= 0 || StringFind(u, "US30") >= 0);
+   }
+
    bool IsWithinSession(datetime utcTime)
    {
       MqlDateTime dt;
       TimeToStruct(utcTime, dt);
       if(!IsCryptoSymbol() && (dt.day_of_week == 0 || dt.day_of_week == 6)) return false;
       int totalMinutes = dt.hour * 60 + dt.min;
+      if(IsUSIndexSymbol()) return (totalMinutes >= 13 * 60 + 30 && totalMinutes < 20 * 60);
       return (totalMinutes >= m_startMinutes && totalMinutes < m_endMinutes);
    }
 

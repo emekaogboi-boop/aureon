@@ -1,4 +1,5 @@
 "use client";
+import AccountManagerPanel from "@/src/components/AccountManagerPanel";
 
 import { useState, useEffect } from "react";
 import { fetchConfig, updateConfig, ConfigData } from "@/src/lib/api";
@@ -56,7 +57,8 @@ export default function RiskGateControls() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A]">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+        <AccountManagerPanel />
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-3xl font-bold text-[#0B1F3A]">Risk &amp; Gate Controls</h1>

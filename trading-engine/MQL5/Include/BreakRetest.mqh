@@ -91,6 +91,12 @@ public:
       m_lastConsumedHigh = 0; m_lastConsumedLow = 0; m_lastSignalTime = 0; m_tradesToday = 0; m_currentDayOfYear = -1;
    }
 
+   bool IsSetupActive() const { return m_setupActive; }
+   int GetSetupDir() const { return m_setupDir; }
+   double GetBreakoutLevel() const { return m_breakoutLevel; }
+   bool IsRetestTouched() const { return m_retestTouched; }
+   int GetH1Bias() const { return m_h1Bias; }
+
    BreakRetestSignal Evaluate(datetime utcNow, double bid, double ask)
    {
       BreakRetestSignal sig; sig.valid = false; sig.strategyId = "STRAT_02_BREAK_RETEST"; sig.riskPct = m_riskPct;

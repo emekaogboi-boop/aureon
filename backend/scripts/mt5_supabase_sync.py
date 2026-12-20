@@ -20,7 +20,7 @@ except ImportError:
 
 SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
-SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm").split(",") if s.strip()]
+SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm,EURUSDm,USTECm").split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
@@ -86,7 +86,47 @@ def compute_open_risk_pct(positions: list, equity: float) -> float:
     return round((total_risk_usd / equity) * 100.0, 4)
 
 
-def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float, news_state: dict) -> None:
+def evaluate_account_verification(remote_controls: list[dict], mt5_login: int, mt5_server: str) -> dict:
+    default_profile = {
+        "id": "exness_demo_primary",
+        "label": "Exness Demo Primary",
+        "category": "PERSONAL_DEMO",
+        "mt5_login": 486499678,
+        "mt5_server": "Exness-MT5Trial10",
+        "risk_basis": "EQUITY",
+        "risk_pct": 1.0,
+        "daily_loss_pct": 10.0,
+        "max_dd_pct": 0.0,
+        "dd_mode": "STATIC",
+    }
+    state = {"active_profile_id": "exness_demo_primary", "profiles": [default_profile]}
+    for row in remote_controls:
+        if str(row.get("strategy_id", "")) == "ACCOUNT_MANAGER_STATE" and row.get("display_name"):
+            try:
+                parsed = json.loads(str(row["display_name"]))
+                if isinstance(parsed, dict) and parsed.get("profiles"):
+                    state = parsed
+            except Exception:
+                pass
+            break
+    active_id = str(state.get("active_profile_id", "exness_demo_primary"))
+    active = next((p for p in state["profiles"] if str(p.get("id")) == active_id), state["profiles"][0])
+    expected_login = int(active.get("mt5_login", 0) or 0)
+    expected_server = str(active.get("mt5_server", "") or "").strip()
+    login_ok = (expected_login == 0) or (expected_login == mt5_login)
+    server_ok = (not expected_server) or (expected_server.lower() == mt5_server.strip().lower())
+    verified = bool(login_ok and server_ok)
+    return {
+        "verified": verified,
+        "mt5_login": mt5_login,
+        "mt5_server": mt5_server,
+        "expected_login": expected_login,
+        "expected_server": expected_server,
+        "active_profile": active,
+    }
+
+
+def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float, news_state: dict, acct_check: dict | None = None, eod_equity: float = 0.0) -> None:
     if files_dir is None:
         return
     strat_map = {"STRAT_01": True, "STRAT_02": True, "STRAT_03": True}
@@ -110,11 +150,48 @@ def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: 
         "strat_01_enabled": strat_map["STRAT_01"],
         "strat_02_enabled": strat_map["STRAT_02"],
         "strat_03_enabled": strat_map["STRAT_03"],
+        "account_verified": bool((acct_check or {}).get("verified", True)),
+        "risk_basis": str(((acct_check or {}).get("active_profile") or {}).get("risk_basis", "EQUITY")),
+        "dd_mode": str(((acct_check or {}).get("active_profile") or {}).get("dd_mode", "TRAILING_HWM")),
+        "initial_balance": float(((acct_check or {}).get("active_profile") or {}).get("initial_balance", 0.0) or 0.0),
+        "nominal_capital": float(((acct_check or {}).get("active_profile") or {}).get("nominal_capital", 0.0) or 0.0),
+        "fixed_risk_usd": float(((acct_check or {}).get("active_profile") or {}).get("fixed_risk_usd", 0.0) or 0.0),
+        "safety_buffer_pct": float(((acct_check or {}).get("active_profile") or {}).get("safety_buffer_pct", 0.15) or 0.15),
+        "eod_equity": round(float(eod_equity), 2),
     }
     for fname, doc in [("aureon_gate_state.json", gate_doc), ("aureon_news_state.json", news_state)]:
         tmp = files_dir / f"{fname}.tmp"
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(files_dir / fname)
+
+
+def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
+    if files_dir is None:
+        return
+    radars: dict[str, dict] = {}
+    for sym in SYMBOLS:
+        rfile = files_dir / f"aureon_setup_radar_{sym}.json"
+        if not rfile.exists():
+            continue
+        try:
+            radars[sym] = json.loads(rfile.read_text(encoding="utf-8", errors="ignore").strip())
+        except Exception:
+            continue
+    if not radars:
+        return
+    payload = {"updated_utc": now_utc.isoformat(), "symbols": radars}
+    try:
+        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
+            "strategy_id": "SETUP_RADAR_STATE",
+            "display_name": json.dumps(payload, separators=(",", ":")),
+            "enabled": True,
+            "risk_per_trade_pct": 0.0,
+            "max_trades_per_day": 0,
+            "max_spread_points": 0,
+            "updated_at_utc": now_utc.isoformat(),
+        }], prefer="resolution=merge-duplicates,return=minimal")
+    except Exception:
+        pass
 
 
 def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
@@ -157,12 +234,14 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     balance = float(acct.balance)
     equity = float(acct.equity)
     account_login = int(acct.login)
+    account_server = str(getattr(acct, "server", "") or "")
     terminal_algo = bool(acct.trade_allowed)
 
     remote_status = supabase_request("GET", "bot_status?id=eq.aureon_xauusd_primary&select=algo_enabled") or []
-    remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled") or []
+    remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled,display_name") or []
+    acct_check = evaluate_account_verification(remote_controls, account_login, account_server)
     cloud_algo = bool(remote_status[0].get("algo_enabled", True)) if remote_status else True
-    algo_enabled = terminal_algo and cloud_algo
+    algo_enabled = terminal_algo and cloud_algo and acct_check["verified"]
 
     tick = mt5.symbol_info_tick(SYMBOL)
     spread_points = 0
@@ -178,7 +257,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
 
     news_state = evaluate_news_state(now_utc)
     files_dir = find_mql5_files_dir()
-    write_state_ok = write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct, news_state)
+    write_state_ok = write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct, news_state, acct_check, day_start_equity)
 
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
@@ -248,6 +327,15 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     supabase_request("PATCH", "bot_status?id=eq.aureon_xauusd_primary", status_payload)
     try:
         supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
+            "strategy_id": "ACCOUNT_VERIFY_STATE",
+            "display_name": json.dumps(acct_check, separators=(",", ":")),
+            "enabled": bool(acct_check["verified"]),
+            "risk_per_trade_pct": 0.0,
+            "max_trades_per_day": 0,
+            "max_spread_points": 0,
+            "updated_at_utc": now_utc.isoformat(),
+        }], prefer="resolution=merge-duplicates,return=minimal")
+        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
             "strategy_id": "NEWS_GUARD_STATE",
             "display_name": json.dumps(news_state),
             "enabled": not bool(news_state.get("entry_blocked", False)),
@@ -259,6 +347,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     except Exception:
         pass
 
+    relay_setup_radar_files(files_dir, now_utc)
     if files_dir is not None:
         autopsy_path = files_dir / "aureon_autopsy.jsonl"
         if autopsy_path.exists():

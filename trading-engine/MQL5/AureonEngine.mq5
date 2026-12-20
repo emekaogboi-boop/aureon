@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.31"
+#property version   "2.50"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -14,6 +14,7 @@
 #include "..\Include\BreakRetest.mqh"
 #include "..\Include\BreakerBlock.mqh"
 #include "..\Include\NewsGuard.mqh"
+#include "..\Include\SetupRadar.mqh"
 
 input group "=== Aureon Multi-Strategy Configuration ==="
 input string   InpSymbol              = ""; // Blank = auto-bind to attached chart symbol (_Symbol)
@@ -55,7 +56,7 @@ input ulong    InpMagicNumber        = 20261218;
 CMarketData *g_marketData=NULL; CMarketStructure *g_marketStructure=NULL; CFVGDetector *g_fvgDetector=NULL;
 CFVGManager *g_fvgManager=NULL; CRiskManager *g_riskStrat01=NULL; CRiskManager *g_riskStrat02=NULL;
 CRiskManager *g_riskStrat03=NULL; CExecutionEngine *g_executionEngine=NULL; CSafetyController *g_safetyController=NULL;
-CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CNewsGuard *g_newsGuard=NULL; CTrade g_posModTrade;
+CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CNewsGuard *g_newsGuard=NULL; CSetupRadar *g_setupRadar=NULL; CTrade g_posModTrade;
 
 int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0, g_beTriggerStrat02=0.0, g_beTriggerStrat03=0.0;
@@ -96,6 +97,23 @@ double GetGlobalOpenRiskPct(string sym, double equity)
    }
    return (riskUsd/equity)*100.0;
 }
+bool IsUSIndexName(string s)
+{
+   string u=s; StringToUpper(u);
+   return (StringFind(u,"USTEC")>=0 || StringFind(u,"NAS100")>=0 || StringFind(u,"US500")>=0 || StringFind(u,"US30")>=0);
+}
+
+bool IsUSIndexBlockedByCorrelation(string activeSym)
+{
+   if(!IsUSIndexName(activeSym)) return false;
+   for(int i=PositionsTotal()-1; i>=0; i--)
+   {
+      string pSym=PositionGetSymbol(i);
+      if(pSym!="" && (ulong)PositionGetInteger(POSITION_MAGIC)==InpMagicNumber && IsUSIndexName(pSym)) return true;
+   }
+   return false;
+}
+
 bool HasStrategyExposure(string sym, string tag)
 {
    for(int i=PositionsTotal()-1; i>=0; i--)
@@ -130,10 +148,31 @@ void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, strin
    FileFlush(g_autopsyFileHandle);
 }
 
+string BiasIntToStr(int b) { return (b==1) ? "BULLISH" : ((b==-1) ? "BEARISH" : "NEUTRAL"); }
+
+void PublishRadarSnapshot(datetime utcNow, string m15Bias, bool sessionOk, bool spreadOk, bool newsOk, bool fvgPresent, string fvgDir, double fvgLow, double fvgHigh)
+{
+   if(g_setupRadar==NULL) return;
+   SetupRadarSnapshot snap;
+   snap.symbol=g_activeSymbol; snap.timestampUtc=utcNow; snap.m15Bias=m15Bias;
+   snap.h1Bias=(g_breakRetest!=NULL) ? BiasIntToStr(g_breakRetest.GetH1Bias()) : "NEUTRAL";
+   snap.h4Bias=(g_breakerBlock!=NULL) ? BiasIntToStr(g_breakerBlock.GetH4Bias()) : "NEUTRAL";
+   snap.sessionOk=sessionOk; snap.spreadOk=spreadOk; snap.newsOk=newsOk;
+   snap.s1Enabled=(InpEnableStrat01 && g_bridgeS1); snap.s1FvgPresent=fvgPresent; snap.s1FvgDir=fvgDir; snap.s1ZoneLow=fvgLow; snap.s1ZoneHigh=fvgHigh;
+   snap.s2Enabled=(InpEnableStrat02 && g_bridgeS2); snap.s2Active=(g_breakRetest!=NULL && g_breakRetest.IsSetupActive());
+   snap.s2Dir=(g_breakRetest!=NULL) ? g_breakRetest.GetSetupDir() : 0; snap.s2Level=(g_breakRetest!=NULL) ? g_breakRetest.GetBreakoutLevel() : 0.0;
+   snap.s2RetestTouched=(g_breakRetest!=NULL && g_breakRetest.IsRetestTouched());
+   snap.s3Enabled=(InpEnableStrat03 && g_bridgeS3); snap.s3Active=(g_breakerBlock!=NULL && g_breakerBlock.IsBreakerActive());
+   snap.s3Dir=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerDir() : 0; snap.s3Low=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerLow() : 0.0;
+   snap.s3High=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerHigh() : 0.0; snap.s3Mid=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerMid() : 0.0;
+   snap.s3M15Reacted=(g_breakerBlock!=NULL && g_breakerBlock.IsM15Reacted());
+   g_setupRadar.Publish(snap);
+}
+
 int OnInit()
 {
    g_activeSymbol = (g_activeSymbol == "" || g_activeSymbol == "AUTO") ? _Symbol : g_activeSymbol;
-   PrintFormat("Initializing Aureon v2.31 execution engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
+   PrintFormat("Initializing Aureon v2.50 execution engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
    g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
@@ -142,7 +181,8 @@ int OnInit()
    g_riskStrat01=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat02=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat03=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp);
    g_executionEngine=new CExecutionEngine(InpMagicNumber,20); g_safetyController=new CSafetyController(InpExecutionMode,InpAllowLiveTrading,InpConfirmLivePhrase);
    g_breakRetest=new CBreakRetest(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30); g_breakerBlock=new CBreakerBlock(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30);
-   g_newsGuard=new CNewsGuard(InpNewsPreMinutes,InpNewsPostMinutes);
+   g_newsGuard=new CNewsGuard(InpNewsPreMinutes,InpNewsPostMinutes,g_activeSymbol);
+   g_setupRadar=new CSetupRadar(g_activeSymbol);
    g_posModTrade.SetExpertMagicNumber(InpMagicNumber);
    if(!g_safetyController.CanExecuteOrder()) return INIT_FAILED;
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
@@ -155,6 +195,7 @@ void OnDeinit(const int reason)
    if(g_autopsyFileHandle!=INVALID_HANDLE) FileClose(g_autopsyFileHandle);
    delete g_marketData; delete g_marketStructure; delete g_fvgDetector; delete g_fvgManager;
    delete g_riskStrat01; delete g_riskStrat02; delete g_riskStrat03;
+   if(g_setupRadar!=NULL) { g_setupRadar.ClearObjects(); delete g_setupRadar; g_setupRadar=NULL; }
    delete g_executionEngine; delete g_safetyController; delete g_breakRetest; delete g_breakerBlock; delete g_newsGuard;
 }
 
@@ -181,24 +222,32 @@ void OnTick()
    datetime utcNow=g_marketData.GetCurrentUTCTime(); MqlDateTime mdt; TimeToStruct(utcNow,mdt);
    int spreadPts=g_marketData.GetSpreadPoints();
    if(!g_bridgeAlgoEnabled) { LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,"NEUTRAL"); return; }
-   if(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.IsEntryBlocked(srvNow)) { LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,"NEUTRAL"); return; }
+   bool newsOk=!(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.IsEntryBlocked(srvNow));
+   bool sessionOk=g_marketData.IsWithinSession(utcNow);
+   bool spreadOk=g_riskStrat01.ValidateSpread(spreadPts);
+   MqlRates m15[], m5[]; ArraySetAsSeries(m15,true); ArraySetAsSeries(m5,true);
+   if(CopyRates(g_activeSymbol,PERIOD_M15,1,100,m15)<=0 || CopyRates(g_activeSymbol,PERIOD_M5,1,20,m5)<=0) return;
+   string bias=g_marketStructure.DetermineM15Bias(m15);
+   FairValueGapStruct bFvg[], aFvg[]; string sB="BID", sA="ASK", tf="M5";
+   g_fvgDetector.DetectFVGs(m5,sB,tf,bFvg); g_fvgDetector.DetectFVGs(m5,sA,tf,aFvg);
+   bool fvgPresent=(ArraySize(bFvg)>0);
+   string fvgDir=fvgPresent ? bFvg[0].direction : "NONE";
+   double fvgLow=fvgPresent ? bFvg[0].bottom : 0.0;
+   double fvgHigh=fvgPresent ? bFvg[0].top : 0.0;
+
+   if(!newsOk) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,bias); return; }
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity>g_peakEquity) g_peakEquity=equity;
    if(mdt.day_of_year!=g_currentDay) { g_currentDay=mdt.day_of_year; g_dayStartEquity=equity; }
-   if(g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity)) return;
-   if(InpAccountProfile==PROFILE_PROP_FIRM && g_riskStrat01.CheckMaxDrawdown(g_peakEquity,equity)) return;
-   if(GetGlobalOpenRiskPct(g_activeSymbol,equity)>=InpMaxOpenRiskPct) { LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,"NEUTRAL"); return; }
-   if(!g_marketData.IsWithinSession(utcNow)) return;
+   if(g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
+   if(InpAccountProfile==PROFILE_PROP_FIRM && g_riskStrat01.CheckMaxDrawdown(g_peakEquity,equity)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
+   if(GetGlobalOpenRiskPct(g_activeSymbol,equity)>=InpMaxOpenRiskPct) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,bias); return; }
+   if(!sessionOk) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
+   if(IsUSIndexBlockedByCorrelation(g_activeSymbol)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","us_index_correlation_cap",spreadPts,bias); return; }
 
-   MqlRates m15[], m5[]; ArraySetAsSeries(m15,true); ArraySetAsSeries(m5,true);
-   if(CopyRates(g_activeSymbol,PERIOD_M15,1,100,m15)<=0 || CopyRates(g_activeSymbol,PERIOD_M5,1,20,m5)<=0) return;
-   string bias=g_marketStructure.DetermineM15Bias(m15);
-
-   if(InpEnableStrat01 && g_bridgeS1 && !HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG") && g_riskStrat01.ValidateSpread(spreadPts))
+   if(InpEnableStrat01 && g_bridgeS1 && !HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG") && spreadOk)
    {
-      FairValueGapStruct bFvg[], aFvg[]; string sB="BID", sA="ASK", tf="M5";
-      g_fvgDetector.DetectFVGs(m5,sB,tf,bFvg); g_fvgDetector.DetectFVGs(m5,sA,tf,aFvg);
       for(int i=0; i<ArraySize(bFvg); i++)
       {
          double entry=0, sl=0, tp=0;
@@ -230,6 +279,7 @@ void OnTick()
          if(ok) { g_beTriggerStrat03=s3.beTriggerPrice; g_beMovedStrat03=false; LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_filled",spreadPts,bias); }
       }
    }
+   PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh);
    LogAutopsy(utcNow,"PORTFOLIO_ALL","tick_evaluated",spreadPts,bias);
 }
 void OnTimer() {}

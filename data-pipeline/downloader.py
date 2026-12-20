@@ -36,10 +36,10 @@ class DukascopyDownloader:
             self.manifest["last_updated"] = datetime.now(timezone.utc).isoformat()
             with open(self.checkpoint_file, "w", encoding="utf-8") as f:
                 json.dump(self.manifest, f, indent=2)
-    def download_hour(self, symbol: str, dt: datetime, max_retries: int = 3, backoff_factor: float = 1.5, offline_fixture: Optional[str] = None) -> bool:
+    def download_hour(self, symbol: str, dt: datetime, max_retries: int = 2, backoff_factor: float = 0.6, offline_fixture: Optional[str] = None) -> bool:
         # Skip hours more than 2 hours in the past
         cutoff_time = datetime.now(timezone.utc) - timedelta(hours=2)
-        if dt > cutoff_time or dt.weekday() >= 5:
+        if dt > cutoff_time or (dt.weekday() >= 5 and not symbol.upper().startswith('BTC')):
             return False
         
         key = f"{symbol}/{dt.strftime('%Y-%m-%d-%H')}"
@@ -72,7 +72,7 @@ class DukascopyDownloader:
                     url,
                     headers={"User-Agent": "Mozilla/5.0"}
                 )
-                with urllib.request.urlopen(req, timeout=15) as response:
+                with urllib.request.urlopen(req, timeout=8) as response:
                     time.sleep(0.15)
                     content = response.read()
                     if content:
@@ -96,12 +96,21 @@ class DukascopyDownloader:
                     self._save_manifest()
                     return False
                 time.sleep(backoff_factor ** attempt)
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    self.manifest["failed_hours"][key] = "HTTP 404"
+                    return False
+                if attempt == max_retries:
+                    self.manifest["failed_hours"][key] = str(e)
+                    self._save_manifest()
+                    return False
+                time.sleep(backoff_factor * attempt)
             except Exception as e:
                 if attempt == max_retries:
                     self.manifest["failed_hours"][key] = str(e)
                     self._save_manifest()
                     return False
-                time.sleep(backoff_factor ** attempt)
+                time.sleep(backoff_factor * attempt)
         return False
 
     def fetch_range(self, symbol: str, start_utc: datetime, end_utc: datetime, offline_fixture: Optional[str] = None):
@@ -121,7 +130,7 @@ class DukascopyDownloader:
                 print(f"Progress: {progress_counter[0]}/{total_hours} hours processed ({symbol})")
             return result
         
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with ThreadPoolExecutor(max_workers=8) as executor:
             list(executor.map(download_with_progress, hours_to_download))
 
 

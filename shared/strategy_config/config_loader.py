@@ -1,22 +1,22 @@
-import os
-import json
+import os, json
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
-
 
 class StrategyConfig(BaseModel):
     platform_name: str = "Aureon"
     execution_mode: Literal["BACKTEST", "DEMO", "LIVE"] = "DEMO"
+    account_profile: Literal["PERSONAL_LIVE", "PROP_FIRM"] = "PERSONAL_LIVE"
     allow_live_trading: bool = False
     symbol: str = "XAUUSD"
     bias_tf: str = "M15"
     setup_tf: str = "M5"
     refinement_tf: str = "M1"
-    risk_per_trade_pct: float = Field(default=0.25, ge=0.0, le=100.0)
-    daily_loss_limit_pct: float = Field(default=1.0, ge=0.0, le=100.0)
+    risk_per_trade_pct: float = Field(default=1.00, ge=0.0, le=100.0)
+    daily_loss_limit_pct: float = Field(default=10.0, ge=0.0, le=100.0)
     max_drawdown_pct: float = Field(default=5.0, ge=0.0, le=100.0)
-    max_open_positions: int = Field(default=1, ge=1)
-    max_trades_per_day: int = Field(default=5, ge=1)
+    enforce_max_drawdown: bool = False
+    max_open_positions: int = Field(default=3, ge=1)
+    max_trades_per_day: int = Field(default=15, ge=1)
     consecutive_loss_pause: int = Field(default=3, ge=1)
     target_rr: float = Field(default=2.0, gt=0.0)
     max_spread_points: int = Field(default=35, ge=1)
@@ -28,42 +28,31 @@ class StrategyConfig(BaseModel):
     rr_target: float = Field(default=2.0, gt=0.0)
 
     @model_validator(mode="after")
-    def validate_two_key_safety(self) -> "StrategyConfig":
+    def apply_profile_and_validate_gate(self) -> "StrategyConfig":
+        if "account_profile" in self.model_fields_set:
+            if self.account_profile == "PROP_FIRM":
+                self.risk_per_trade_pct = 0.50 if "risk_per_trade_pct" not in self.model_fields_set else self.risk_per_trade_pct
+                self.daily_loss_limit_pct = 1.5 if "daily_loss_limit_pct" not in self.model_fields_set else self.daily_loss_limit_pct
+                self.max_drawdown_pct = 5.0 if "max_drawdown_pct" not in self.model_fields_set else self.max_drawdown_pct
+                self.enforce_max_drawdown = True if "enforce_max_drawdown" not in self.model_fields_set else self.enforce_max_drawdown
+            elif self.account_profile == "PERSONAL_LIVE":
+                self.risk_per_trade_pct = 1.00 if "risk_per_trade_pct" not in self.model_fields_set else self.risk_per_trade_pct
+                self.daily_loss_limit_pct = 10.0 if "daily_loss_limit_pct" not in self.model_fields_set else self.daily_loss_limit_pct
+                self.enforce_max_drawdown = False if "enforce_max_drawdown" not in self.model_fields_set else self.enforce_max_drawdown
         if self.execution_mode == "LIVE":
             if not self.allow_live_trading:
-                raise ValueError(
-                    "Safety Gate Violation: execution_mode is 'LIVE' but allow_live_trading is false."
-                )
-            confirm_env = os.getenv("AUREON_CONFIRM_LIVE", "")
-            if confirm_env != "I_ACCEPT_LIVE_RISK":
-                raise ValueError(
-                    f"Two-Key Safety Gate Violation: execution_mode is 'LIVE' and allow_live_trading is true, "
-                    f"but environment variable AUREON_CONFIRM_LIVE ('{confirm_env}') does not equal 'I_ACCEPT_LIVE_RISK'."
-                )
+                raise ValueError("Safety Gate Violation: allow_live_trading is false.")
+            if os.getenv("AUREON_CONFIRM_LIVE", "") != "I_ACCEPT_LIVE_RISK":
+                raise ValueError("Two-Key Safety Gate Violation: AUREON_CONFIRM_LIVE != 'I_ACCEPT_LIVE_RISK'.")
         return self
-
 
 def load_config(config_path: str | None = None) -> StrategyConfig:
     if config_path is None:
-        config_path = os.path.join(
-            os.path.dirname(__file__), "default_config.json"
-        )
-    
-    if os.path.exists(config_path):
-        with open(config_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    else:
-        data = {}
-
-    # Override from environment variables if present
-    if os.getenv("AUREON_PLATFORM_NAME"):
-        data["platform_name"] = os.getenv("AUREON_PLATFORM_NAME")
-    if os.getenv("AUREON_EXECUTION_MODE"):
-        data["execution_mode"] = os.getenv("AUREON_EXECUTION_MODE")
+        config_path = os.path.join(os.path.dirname(__file__), "default_config.json")
+    data = json.load(open(config_path, "r", encoding="utf-8")) if os.path.exists(config_path) else {}
+    for env_k, cfg_k in [("AUREON_PLATFORM_NAME", "platform_name"), ("AUREON_EXECUTION_MODE", "execution_mode"), ("AUREON_ACCOUNT_PROFILE", "account_profile"), ("AUREON_SYMBOL", "symbol")]:
+        if os.getenv(env_k):
+            data[cfg_k] = os.getenv(env_k)
     if os.getenv("AUREON_ALLOW_LIVE_TRADING"):
-        val = os.getenv("AUREON_ALLOW_LIVE_TRADING").lower()
-        data["allow_live_trading"] = val in ("true", "1", "yes")
-    if os.getenv("AUREON_SYMBOL"):
-        data["symbol"] = os.getenv("AUREON_SYMBOL")
-
+        data["allow_live_trading"] = os.getenv("AUREON_ALLOW_LIVE_TRADING").lower() in ("true", "1", "yes")
     return StrategyConfig(**data)

@@ -113,7 +113,7 @@ class NewsCalendarProvider:
         for item in raw_items:
             impact = str(item.get("impact", "")).strip().upper()
             ccy = str(item.get("country", "")).strip().upper()
-            if impact != "HIGH" or ccy != "USD":
+            if impact != "HIGH" or ccy not in ("USD", "EUR"):
                 continue
             affected = instruments_affected_by_currency(ccy)
             if not affected:
