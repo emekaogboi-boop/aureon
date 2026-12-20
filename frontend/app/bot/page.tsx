@@ -127,33 +127,33 @@ export default function HomeLiveRadarPage() {
               <div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase text-slate-500">Master Execution Gate</span><span className={"px-2 py-0.5 rounded text-[11px] font-mono font-bold " + gateInfo.badge}>{gateInfo.label}</span></div>
               <div className="text-xs text-slate-600 mt-1">{gateInfo.desc}</div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1.5">
+            <div className="w-full sm:w-auto grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1.5">
               <button
                 onClick={handleMasterToggle}
                 disabled={busyId === "MASTER" || !status}
-                className={"px-4 py-2 rounded-lg text-xs font-bold tracking-wide transition-all shadow-sm flex items-center gap-2 " + (status?.algo_enabled ? "bg-[#0B1F3A] text-white hover:bg-slate-800 border border-slate-700" : "bg-[#1D4ED8] text-white hover:bg-blue-700")}
+                className={"w-full justify-center px-3.5 py-2 rounded-lg text-xs font-bold tracking-wide transition-all shadow-sm flex items-center gap-2 " + (status?.algo_enabled ? "bg-[#0B1F3A] text-white hover:bg-slate-800 border border-slate-700" : "bg-[#1D4ED8] text-white hover:bg-blue-700")}
               >
-                <span className={"w-2 h-2 rounded-full " + (status?.algo_enabled ? "bg-[#16A34A] animate-pulse" : "bg-slate-400")} />
-                <Power className="h-3.5 w-3.5" />
+                <span className={"w-2 h-2 rounded-full shrink-0 " + (status?.algo_enabled ? "bg-[#16A34A] animate-pulse" : "bg-slate-400")} />
+                <Power className="h-3.5 w-3.5 shrink-0" />
                 <span>{status?.algo_enabled ? "DISARM GATE" : "ARM GATE"}</span>
               </button>
               <button
                 onClick={handleEmergencyStop}
                 disabled={busyId === "ESTOP" || !status}
                 onBlur={() => setEmergencyArmed(false)}
-                className={"px-3.5 py-2 rounded-lg text-xs font-mono font-bold tracking-wider transition-all flex items-center gap-1.5 border " + (emergencyArmed ? "bg-[#DC2626] text-white border-[#DC2626] shadow-md animate-pulse" : "bg-red-50 text-[#DC2626] border-[#DC2626]/30 hover:bg-[#DC2626] hover:text-white")}
+                className={"w-full justify-center px-3.5 py-2 rounded-lg text-xs font-mono font-bold tracking-wider transition-all flex items-center gap-1.5 border " + (emergencyArmed ? "bg-[#DC2626] text-white border-[#DC2626] shadow-md animate-pulse" : "bg-red-50 text-[#DC2626] border-[#DC2626]/30 hover:bg-[#DC2626] hover:text-white")}
               >
-                <AlertOctagon className="h-3.5 w-3.5" />
+                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
                 <span>{emergencyArmed ? "CONFIRM HALT" : "E-STOP"}</span>
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
-            <div><div className="text-[11px] uppercase text-slate-500">Equity</div><div className="font-mono font-bold text-base">${equity.toFixed(2)}</div></div>
-            <div><div className="text-[11px] uppercase text-slate-500">Daily P&amp;L</div><div className={"font-mono font-bold text-base " + ((status?.daily_pnl ?? 0) >= 0 ? "text-[#16A34A]" : "text-[#DC2626]")}>{fmtUsd(status?.daily_pnl ?? 0)}</div></div>
-            <div><div className="text-[11px] uppercase text-slate-500">Daily Loss Left</div><div className="font-mono font-bold text-base">${dailyLossRemUsd.toFixed(2)} ({dailyLimitPct}%)</div></div>
-            <div><div className="text-[11px] uppercase text-slate-500">Open Risk / DD</div><div className="font-mono font-bold text-base">{(status?.open_risk_pct ?? 0).toFixed(2)}% / {(status?.drawdown_pct ?? 0).toFixed(2)}%</div></div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100">
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Equity</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">${equity.toFixed(2)}</div></div>
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Daily P&amp;L</div><div className={"font-mono font-bold text-sm sm:text-base mt-0.5 " + ((status?.daily_pnl ?? 0) >= 0 ? "text-[#16A34A]" : "text-[#DC2626]")}>{fmtUsd(status?.daily_pnl ?? 0)}</div></div>
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Daily Loss Left</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">${dailyLossRemUsd.toFixed(2)} ({dailyLimitPct}%)</div></div>
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Open Risk / DD</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">{(status?.open_risk_pct ?? 0).toFixed(2)}% / {(status?.drawdown_pct ?? 0).toFixed(2)}%</div></div>
           </div>
 
           <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between text-xs font-mono">
