@@ -95,7 +95,7 @@ export default function HomeLiveRadarPage() {
   const spreadOk = spreadPts <= activeMaxSpread;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-24 md:pb-12">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-12">
       <div className="bg-[#0B1F3A] text-[#F8FAFC] px-4 py-5 shadow-sm">
         <div className="mx-auto max-w-4xl flex items-center justify-between">
           <div>
@@ -118,9 +118,25 @@ export default function HomeLiveRadarPage() {
               <div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase text-slate-500">Master Execution Gate</span><span className={"px-2 py-0.5 rounded text-[11px] font-mono font-bold " + gateInfo.badge}>{gateInfo.label}</span></div>
               <div className="text-xs text-slate-600 mt-1">{gateInfo.desc}</div>
             </div>
-            <div className="flex items-center gap-2">
-              <button onClick={handleMasterToggle} disabled={busyId === "MASTER" || !status} className={"px-3.5 py-2 rounded-lg text-xs font-semibold text-white flex items-center gap-1.5 " + (status?.algo_enabled ? "bg-[#64748B] hover:bg-slate-600" : "bg-[#1D4ED8] hover:bg-blue-700")}><Power className="h-3.5 w-3.5" />{status?.algo_enabled ? "DISARM" : "ARM GATE"}</button>
-              <button onClick={handleEmergencyStop} disabled={busyId === "ESTOP" || !status} onBlur={() => setEmergencyArmed(false)} className="px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-[#DC2626] hover:bg-red-700 flex items-center gap-1.5"><AlertOctagon className="h-3.5 w-3.5" />{emergencyArmed ? "CONFIRM HALT" : "E-STOP"}</button>
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1.5">
+              <button
+                onClick={handleMasterToggle}
+                disabled={busyId === "MASTER" || !status}
+                className={"px-4 py-2 rounded-lg text-xs font-bold tracking-wide transition-all shadow-sm flex items-center gap-2 " + (status?.algo_enabled ? "bg-[#0B1F3A] text-white hover:bg-slate-800 border border-slate-700" : "bg-[#1D4ED8] text-white hover:bg-blue-700")}
+              >
+                <span className={"w-2 h-2 rounded-full " + (status?.algo_enabled ? "bg-[#16A34A] animate-pulse" : "bg-slate-400")} />
+                <Power className="h-3.5 w-3.5" />
+                <span>{status?.algo_enabled ? "DISARM GATE" : "ARM GATE"}</span>
+              </button>
+              <button
+                onClick={handleEmergencyStop}
+                disabled={busyId === "ESTOP" || !status}
+                onBlur={() => setEmergencyArmed(false)}
+                className={"px-3.5 py-2 rounded-lg text-xs font-mono font-bold tracking-wider transition-all flex items-center gap-1.5 border " + (emergencyArmed ? "bg-[#DC2626] text-white border-[#DC2626] shadow-md animate-pulse" : "bg-red-50 text-[#DC2626] border-[#DC2626]/30 hover:bg-[#DC2626] hover:text-white")}
+              >
+                <AlertOctagon className="h-3.5 w-3.5" />
+                <span>{emergencyArmed ? "CONFIRM HALT" : "E-STOP"}</span>
+              </button>
             </div>
           </div>
 

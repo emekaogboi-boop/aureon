@@ -77,7 +77,6 @@ export default function Navigation() {
     { name: "Backtest Lab", short: "Backtest", href: "/backtest", icon: Terminal },
     { name: "Risk & Gate Controls", short: "Controls", href: "/settings", icon: Sliders },
   ];
-  const mobileBottomItems = navItems.filter((i) => i.href !== "/backtest");
 
   const isLive = execMode === "LIVE";
   const badgeLabel = isLive ? "LIVE ACCOUNT" : execMode === "DEMO" ? "DEMO ACCOUNT" : "BACKTEST";
@@ -204,20 +203,6 @@ export default function Navigation() {
           })}
         </div>
       )}
-      <nav aria-label="Mobile primary navigation" className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#0B1F3A] border-t border-blue-900/60 px-2 py-1.5 shadow-lg">
-        <div className="grid grid-cols-4 gap-1">
-          {mobileBottomItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href || (item.href === "/journal" && pathname === "/autopsy");
-            return (
-              <Link key={item.href} href={item.href} className={`flex flex-col items-center justify-center py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${isActive ? "bg-[#1D4ED8] text-white" : "text-slate-300 hover:text-white"}`}>
-                <Icon className="w-4 h-4 mb-0.5" />
-                <span>{item.short}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
     </header>
   );
 }
