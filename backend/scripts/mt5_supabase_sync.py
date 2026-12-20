@@ -216,10 +216,20 @@ def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[
         return [], autopsy_offset
 
 
+def find_mt5_terminal_exe() -> str | None:
+    env_p = os.getenv("MT5_TERMINAL_PATH", "").strip()
+    if env_p and Path(env_p).exists():
+        return env_p
+    for p in [Path(r"C:\Program Files\MetaTrader 5\terminal64.exe"), Path(r"C:\Program Files\MetaTrader 5 EXNESS\terminal64.exe")]:
+        if p.exists():
+            return str(p)
+    return None
+
 def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object, autopsy_offset: int) -> tuple[float, float, object, int]:
     if mt5 is None:
         raise RuntimeError("MetaTrader5 Python package is not installed in active environment.")
-    if not mt5.initialize():
+    term_exe = find_mt5_terminal_exe()
+    if not (mt5.initialize(path=term_exe) if term_exe else mt5.initialize()):
         raise RuntimeError(f"MetaTrader 5 terminal unavailable ({mt5.last_error()}); skipping Supabase status write.")
 
     acct = mt5.account_info()
