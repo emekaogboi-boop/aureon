@@ -38,7 +38,7 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
   const [status, setStatus] = useState<string>("SYNCING");
 
   useEffect(() => {
-    let active = true;
+    let active = true; setSymbolsMap({});
     async function loadRadar() {
       try {
         const res = await fetch(`/api/setup-radar?profile_id=${encodeURIComponent(profileId)}`, { cache: "no-store" });
@@ -58,7 +58,7 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     return () => { active = false; clearInterval(timer); };
   }, [profileId]);
 
-  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTECm"];
+  const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : (profileId === "prop_eval_100k" ? ["XAUUSD", "BTCUSD", "EURUSD", "US100"] : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTECm"]);
   const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0];
   const r = symbolsMap[activeKey];
   const s1BiasOk = r ? (r.m15_bias === "BULLISH" || r.m15_bias === "BEARISH") : false;
@@ -142,4 +142,5 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     </div>
   );
 }
+
 
