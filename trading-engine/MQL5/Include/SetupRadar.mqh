@@ -117,11 +117,11 @@ public:
          BoolJson(snap.s2Enabled), BoolJson(snap.s2Active), snap.s2Dir, snap.s2Level, BoolJson(snap.s2RetestTouched)
       );
       string jS3 = StringFormat(
-         "\"strat_03\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"zone_low\":%.5f,\"zone_high\":%.5f,\"zone_mid\":%.5f,\"m15_reacted\":%s}\n",
+         "\"strat_03\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"zone_low\":%.5f,\"zone_high\":%.5f,\"zone_mid\":%.5f,\"m15_reacted\":%s}",
          BoolJson(snap.s3Enabled), BoolJson(snap.s3Active), snap.s3Dir, snap.s3Low, snap.s3High, snap.s3Mid, BoolJson(snap.s3M15Reacted)
       );
 
       int fh = FileOpen("aureon_setup_radar_" + m_symbol + ".json", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
-      if(fh != INVALID_HANDLE) { FileWriteString(fh, jHead + jGates + jS1 + jS2 + jS3); FileClose(fh); }
+      if(fh != INVALID_HANDLE) { FileWriteString(fh, jHead); FileWriteString(fh, jGates); FileWriteString(fh, jS1); FileWriteString(fh, jS2); FileWriteString(fh, jS3); FileWriteString(fh, "}\n"); FileClose(fh); }
    }
 };

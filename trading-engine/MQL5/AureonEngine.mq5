@@ -188,7 +188,18 @@ int OnInit()
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
    g_autopsyFileHandle=FileOpen("aureon_autopsy.jsonl",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    datetime initUtc=g_marketData.GetCurrentUTCTime();
-   PublishRadarSnapshot(initUtc,"NEUTRAL",g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),true,false,"NONE",0.0,0.0);
+   MqlRates iM15[], iM5[]; ArraySetAsSeries(iM15,true); ArraySetAsSeries(iM5,true);
+   string initBias="NEUTRAL"; bool initFvg=false; string initFvgDir="NONE"; double initLow=0.0, initHigh=0.0;
+   if(CopyRates(g_activeSymbol,PERIOD_M15,1,100,iM15)>0 && CopyRates(g_activeSymbol,PERIOD_M5,1,20,iM5)>0)
+   {
+      initBias=g_marketStructure.DetermineM15Bias(iM15);
+      FairValueGapStruct iB[], iA[]; string sb="BID", sa="ASK", tf="M5";
+      g_fvgDetector.DetectFVGs(iM5,sb,tf,iB); g_fvgDetector.DetectFVGs(iM5,sa,tf,iA);
+      if(ArraySize(iB)>0) { initFvg=true; initFvgDir=iB[0].direction; initLow=iB[0].bottom; initHigh=iB[0].top; }
+   }
+   if(g_breakRetest!=NULL) g_breakRetest.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
+   if(g_breakerBlock!=NULL) g_breakerBlock.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
+   PublishRadarSnapshot(initUtc,initBias,g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),true,initFvg,initFvgDir,initLow,initHigh);
    return INIT_SUCCEEDED;
 }
 
