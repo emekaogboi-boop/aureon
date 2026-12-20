@@ -185,7 +185,7 @@ def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
         if not rfile.exists():
             continue
         try:
-            radars[sym] = json.loads(rfile.read_text(encoding="utf-8", errors="ignore").strip())
+            radars[sym] = json.loads(rfile.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip())
         except Exception:
             continue
     if not radars:

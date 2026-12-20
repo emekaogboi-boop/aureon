@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { Radio, ShieldCheck, Activity, Terminal, Sliders, Menu, X, Cpu, Bell } from "lucide-react";
+import { Radio, ShieldCheck, BookOpen, Terminal, Sliders, Menu, X, Cpu, Bell } from "lucide-react";
 import { fetchBotTelemetry } from "@/src/lib/supabase";
 
 interface AlertItem {
@@ -71,12 +71,13 @@ export default function Navigation() {
   }, []);
 
   const navItems = [
-    { name: "Bot Telemetry", href: "/bot", icon: Radio },
-    { name: "Command Center", href: "/dashboard", icon: ShieldCheck },
-    { name: "Autopsy Log", href: "/autopsy", icon: Activity },
-    { name: "Backtest Lab", href: "/backtest", icon: Terminal },
-    { name: "Risk & Gate Controls", href: "/settings", icon: Sliders },
+    { name: "Live Radar", short: "Radar", href: "/bot", icon: Radio },
+    { name: "Command Center", short: "Command", href: "/dashboard", icon: ShieldCheck },
+    { name: "Journal", short: "Journal", href: "/journal", icon: BookOpen },
+    { name: "Backtest Lab", short: "Backtest", href: "/backtest", icon: Terminal },
+    { name: "Risk & Gate Controls", short: "Controls", href: "/settings", icon: Sliders },
   ];
+  const mobileBottomItems = navItems.filter((i) => i.href !== "/backtest");
 
   const isLive = execMode === "LIVE";
   const badgeLabel = isLive ? "LIVE ACCOUNT" : execMode === "DEMO" ? "DEMO ACCOUNT" : "BACKTEST";
@@ -203,6 +204,20 @@ export default function Navigation() {
           })}
         </div>
       )}
+      <nav aria-label="Mobile primary navigation" className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#0B1F3A] border-t border-blue-900/60 px-2 py-1.5 shadow-lg">
+        <div className="grid grid-cols-4 gap-1">
+          {mobileBottomItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = pathname === item.href || (item.href === "/journal" && pathname === "/autopsy");
+            return (
+              <Link key={item.href} href={item.href} className={`flex flex-col items-center justify-center py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${isActive ? "bg-[#1D4ED8] text-white" : "text-slate-300 hover:text-white"}`}>
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span>{item.short}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
     </header>
   );
 }
