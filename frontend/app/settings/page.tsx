@@ -33,7 +33,7 @@ export default function RiskGateControls() {
     if (preset === "PERSONAL_LIVE") {
       setConfig((prev) => ({ ...prev, riskPerTradePct: 1.0, maxDailyLossPct: 10.0, maxDrawdownPct: 0.0, sessionStartUtc: "00:00", sessionEndUtc: "23:59" }));
     } else {
-      setConfig((prev) => ({ ...prev, riskPerTradePct: 0.5, maxDailyLossPct: 1.5, maxDrawdownPct: 5.0, sessionStartUtc: "00:00", sessionEndUtc: "23:59" }));
+      setConfig((prev) => ({ ...prev, riskPerTradePct: 0.1, maxDailyLossPct: 1.5, maxDrawdownPct: 5.0, sessionStartUtc: "00:00", sessionEndUtc: "23:59" }));
     }
   };
 
@@ -66,7 +66,7 @@ export default function RiskGateControls() {
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => applyPreset("PERSONAL_LIVE")} className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#1D4ED8] text-white hover:bg-blue-700">Cash Live / Demo (1.0%)</button>
-            <button type="button" onClick={() => applyPreset("PROP_FIRM")} className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#0B1F3A] text-white hover:bg-slate-800">Prop Firm (0.5%)</button>
+            <button type="button" onClick={() => applyPreset("PROP_FIRM")} className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#0B1F3A] text-white hover:bg-slate-800">Prop Firm (0.10%)</button>
           </div>
         </div>
 

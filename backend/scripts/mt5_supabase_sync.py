@@ -1,4 +1,4 @@
-﻿import json
+import json
 import os
 import shutil
 import tempfile
@@ -167,7 +167,7 @@ def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: 
         "algo_enabled": bool(algo_enabled and not stale_tick),
         "stale_tick": bool(stale_tick),
         "open_risk_pct": open_risk_pct,
-        "max_open_risk_pct": 3.0,
+        "max_open_risk_pct": 0.30 if "prop" in str(((acct_check or {}).get("active_profile") or {}).get("id", "")).lower() else 3.0,
         "news_entry_blocked": bool(news_state.get("entry_blocked", True)),
         "news_should_flatten": bool(news_state.get("should_flatten_open", False)),
         "news_reason": str(news_state.get("reason", "UNKNOWN")),

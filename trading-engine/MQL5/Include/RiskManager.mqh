@@ -76,7 +76,7 @@ public:
       if(stepVol <= 0.0) stepVol = 0.01;
 
       double lots = MathFloor(rawLots / stepVol) * stepVol;
-      if(lots < minVol) lots = minVol;
+      if(lots < minVol) return 0.0;
       if(lots > maxVol) lots = maxVol;
       return NormalizeDouble(lots, 2);
    }

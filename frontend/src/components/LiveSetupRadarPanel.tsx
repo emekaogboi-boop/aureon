@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Radio } from "lucide-react";
@@ -91,15 +91,15 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
       ) : (
         <>
           <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex items-center justify-between">
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
               <span className="text-[#64748B]">Session</span>
               <span className={`font-bold ${r.gates.session_ok ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{r.gates.session_ok ? "OPEN" : "CLOSED"}</span>
             </div>
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex items-center justify-between">
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
               <span className="text-[#64748B]">Spread</span>
               <span className={`font-bold ${r.gates.spread_ok ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{r.gates.spread_ok ? "OK" : "WIDE"}</span>
             </div>
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex items-center justify-between">
+            <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 px-2.5 py-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
               <span className="text-[#64748B]">News</span>
               <span className={`font-bold ${r.gates.news_ok ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{r.gates.news_ok ? "CLEAR" : "LOCKED"}</span>
             </div>

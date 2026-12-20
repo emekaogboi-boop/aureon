@@ -23,7 +23,7 @@ input bool     InpAllowLiveTrading    = false;
 enum ENUM_ACCOUNT_PROFILE
 {
    PROFILE_PERSONAL_LIVE = 0, // Cash Live / Demo (1.00% risk, 10.0% daily loss, no max DD cap)
-   PROFILE_PROP_FIRM     = 1  // Prop Firm (0.50% risk, 1.5% daily loss, 5.0% max DD cap)
+   PROFILE_PROP_FIRM     = 1  // Prop Firm (0.10% risk, 1.5% daily loss, 5.0% max DD cap)
 };
 
 input ENUM_ACCOUNT_PROFILE InpAccountProfile = PROFILE_PERSONAL_LIVE;
@@ -32,7 +32,7 @@ input bool     InpEnableStrat01      = true;
 input bool     InpEnableStrat02      = true;
 input bool     InpEnableStrat03      = true;
 input double   InpRiskPersonalPct    = 1.00;
-input double   InpRiskPropFirmPct    = 0.50;
+input double   InpRiskPropFirmPct    = 0.10;
 input double   InpDailyLossPersonal  = 10.0;
 input double   InpDailyLossPropFirm  = 1.5;
 input double   InpMaxDrawdownPropPct = 5.0;

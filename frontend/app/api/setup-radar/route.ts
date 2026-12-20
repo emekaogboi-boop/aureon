@@ -33,7 +33,7 @@ export async function GET(req: Request) {
               status: "LIVE_SYNCED",
               profile_id: profileId,
               updated_utc: parsed.updated_utc ?? chosen.updated_at_utc,
-              symbols: parsed.symbols ?? {},
+              symbols: Object.fromEntries(Object.entries(parsed.symbols ?? {}).filter(([k]) => k !== "USTEC_x100m")),
             });
           }
         }
