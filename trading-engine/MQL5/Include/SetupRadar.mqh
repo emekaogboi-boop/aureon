@@ -63,6 +63,22 @@ private:
       ObjectSetInteger(0, mName, OBJPROP_STYLE, STYLE_DOT);
    }
 
+   void DrawBiasBadge(string suffix, int xDist, int yDist, string text, color clr)
+   {
+      string name = m_prefix + suffix;
+      if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, xDist);
+      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, yDist);
+      ObjectSetString(0, name, OBJPROP_TEXT, text);
+      ObjectSetString(0, name, OBJPROP_FONT, "Consolas");
+      ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   }
+
+   color BiasColor(string b) { return (b == "BULLISH") ? clrLimeGreen : ((b == "BEARISH") ? clrCrimson : clrSilver); }
+   color DirColor(int d) { return (d == 1) ? clrLimeGreen : ((d == -1) ? clrCrimson : clrSilver); }
+
 public:
    CSetupRadar(string symbol) { m_symbol = symbol; m_prefix = "AUREON_RADAR_" + symbol + "_"; }
 
@@ -78,13 +94,19 @@ public:
       datetime tStart = nowBar - 3600 * 4;
       datetime tEnd = nowBar + 3600 * 2;
 
+      color s1Clr = (snap.s1FvgDir == "BULLISH") ? clrLimeGreen : ((snap.s1FvgDir == "BEARISH") ? clrCrimson : clrDodgerBlue);
       if(snap.s1FvgPresent && snap.s1ZoneHigh > snap.s1ZoneLow)
-         DrawZone("S1_FVG", tStart, tEnd, snap.s1ZoneLow, snap.s1ZoneHigh, 0.5 * (snap.s1ZoneLow + snap.s1ZoneHigh), clrDodgerBlue);
+         DrawZone("S1_FVG", tStart, tEnd, snap.s1ZoneLow, snap.s1ZoneHigh, 0.5 * (snap.s1ZoneLow + snap.s1ZoneHigh), s1Clr);
       else { ObjectDelete(0, m_prefix + "S1_FVG_ZONE"); ObjectDelete(0, m_prefix + "S1_FVG_MID"); }
 
+      color s3Clr = DirColor(snap.s3Dir);
       if(snap.s3Active && snap.s3High > snap.s3Low)
-         DrawZone("S3_BB", tStart, tEnd, snap.s3Low, snap.s3High, snap.s3Mid, clrCrimson);
+         DrawZone("S3_BB", tStart, tEnd, snap.s3Low, snap.s3High, snap.s3Mid, s3Clr);
       else { ObjectDelete(0, m_prefix + "S3_BB_ZONE"); ObjectDelete(0, m_prefix + "S3_BB_MID"); }
+
+      DrawBiasBadge("LBL_M15", 14, 108, "BIAS M15: " + snap.m15Bias, BiasColor(snap.m15Bias));
+      DrawBiasBadge("LBL_H1",  175, 108, "H1: " + snap.h1Bias, BiasColor(snap.h1Bias));
+      DrawBiasBadge("LBL_H4",  305, 108, "H4: " + snap.h4Bias, BiasColor(snap.h4Bias));
 
       string hud = StringFormat(
          "AUREON LIVE SETUP RADAR [%s] | UTC %s\n"

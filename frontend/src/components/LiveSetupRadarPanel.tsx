@@ -16,13 +16,18 @@ interface SymbolRadarData {
 }
 
 function CriterionRow({ label, met, detail }: { label: string; met: boolean; detail: string }) {
+  const upper = detail.toUpperCase();
+  const isBull = upper === "BULLISH";
+  const isBear = upper === "BEARISH";
+  const textTone = isBull ? "text-[#16A34A]" : isBear ? "text-[#DC2626]" : met ? "text-[#16A34A]" : "text-[#64748B]";
+  const iconTone = isBear ? "text-[#DC2626]" : met ? "text-[#16A34A]" : "text-[#64748B]";
   return (
     <div className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-slate-100 last:border-b-0">
       <div className="flex items-center gap-1.5 min-w-0">
-        {met ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#16A34A]" /> : <Clock className="w-3.5 h-3.5 shrink-0 text-[#64748B]" />}
+        {met ? <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${iconTone}`} /> : <Clock className="w-3.5 h-3.5 shrink-0 text-[#64748B]" />}
         <span className="font-medium text-[#0B1F3A] truncate">{label}</span>
       </div>
-      <span className={`font-mono font-semibold shrink-0 ${met ? "text-[#16A34A]" : "text-[#64748B]"}`}>{detail}</span>
+      <span className={`font-mono font-bold shrink-0 ${textTone}`}>{detail}</span>
     </div>
   );
 }
