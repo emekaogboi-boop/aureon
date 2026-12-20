@@ -18,6 +18,17 @@ try:
 except ImportError:
     mt5 = None
 
+def _autoload_env() -> None:
+    for env_rel in [".env.supabase", ".env", "frontend/.env.local"]:
+        ef = ROOT_DIR / env_rel
+        if ef.exists():
+            for line in ef.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+_autoload_env()
 SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
 SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", "XAUUSDm,BTCUSDm,EURUSDm,USTEC_x100m").split(",") if s.strip()]
@@ -325,6 +336,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "symbol": SYMBOL,
         "account_login": account_login,
         "algo_enabled": algo_enabled,
+        "gate_state": "ARMED" if algo_enabled else "PAUSED",
         "balance": round(balance, 2),
         "equity": round(equity, 2),
         "daily_pnl": round(daily_pnl, 2),
