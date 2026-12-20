@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const DEFAULT_PROFILES = [
   {
     id: "exness_demo_primary",
-    label: "Exness Demo Primary",
+    label: "Exness Demo",
     category: "PERSONAL_DEMO",
     mt5_login: 486499678,
     mt5_server: "Exness-MT5Trial10",
@@ -20,7 +20,7 @@ const DEFAULT_PROFILES = [
   },
   {
     id: "prop_eval_100k",
-    label: "Prop Evaluation 100K",
+    label: "Prop 100K",
     category: "PROP_EVALUATION",
     mt5_login: 0,
     mt5_server: "",
@@ -108,3 +108,4 @@ export async function POST(req: Request) {
   }
   return NextResponse.json({ ok: true, disarmed_on_switch: true, ...nextState });
 }
+

@@ -1,4 +1,4 @@
-export type GateState =
+﻿export type GateState =
   | "ARMED"
   | "PAUSED"
   | "EMERGENCY_STOP"
@@ -237,7 +237,7 @@ export async function updateMasterAlgoEnabled(algoEnabled: boolean, profileId = 
   const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=in.${targetIds}`, {
     method: "PATCH",
     headers: supabaseHeaders(),
-    body: JSON.stringify({ algo_enabled: algoEnabled }),
+    body: JSON.stringify({ algo_enabled: algoEnabled, gate_state: algoEnabled ? "ARMED" : "PAUSED" }),
   });
   if (!res.ok) {
     throw new Error("Failed to update master algo state");
@@ -280,3 +280,4 @@ export async function applyRiskProfile(profile: "PERSONAL_LIVE" | "PROP_FIRM"): 
     throw new Error(`Failed to apply ${profile} risk profile`);
   }
 }
+

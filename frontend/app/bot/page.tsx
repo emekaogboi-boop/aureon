@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { BotStatusRow, GateState, StrategyControlRow, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
@@ -23,8 +23,8 @@ export default function HomeLiveRadarPage() {
   const [emergencyArmed, setEmergencyArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<{ id: string; label: string; mt5_login: number }[]>([
-    { id: "exness_demo_primary", label: "Exness Demo Primary", mt5_login: 486499678 },
-    { id: "prop_eval_100k", label: "Prop Evaluation 100K", mt5_login: 0 },
+    { id: "exness_demo_primary", label: "Exness Demo", mt5_login: 486499678 },
+    { id: "prop_eval_100k", label: "Prop 100K", mt5_login: 0 },
   ]);
   const [selectedProfileId, setSelectedProfileId] = useState<string>("exness_demo_primary");
 
@@ -92,7 +92,7 @@ export default function HomeLiveRadarPage() {
   const deriveGate = (): GateState => {
     if (!status) return "PAUSED";
     if (status.gate_state) return status.gate_state;
-    if (!status.algo_enabled) return "PAUSED";
+    if (!status.algo_enabled) return status.gate_state === "EMERGENCY_STOP" ? "EMERGENCY_STOP" : "PAUSED";
     if (source === "supabase" && heartbeatAgeSec > 120) return "STALE_FEED";
     return "ARMED";
   };
@@ -129,7 +129,7 @@ export default function HomeLiveRadarPage() {
       </div>
 
       <div className="mx-auto max-w-4xl px-4 pt-5 space-y-5">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
           {profiles.map((prof) => {
             const active = prof.id === selectedProfileId;
             return (
@@ -137,7 +137,7 @@ export default function HomeLiveRadarPage() {
                 key={prof.id}
                 type="button"
                 onClick={() => { setLoading(true); setSelectedProfileId(prof.id); }}
-                className={"px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 " + (active ? "bg-[#0B1F3A] text-white border-[#0B1F3A] shadow-sm" : "bg-white text-[#64748B] border-slate-200 hover:border-slate-300")}
+                className={"w-full sm:w-auto justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 truncate " + (active ? "bg-[#0B1F3A] text-white border-[#0B1F3A] shadow-sm" : "bg-white text-[#64748B] border-slate-200 hover:border-slate-300")}
               >
                 <span className={"w-1.5 h-1.5 rounded-full " + (active ? "bg-[#16A34A]" : "bg-slate-300")} />
                 <span>{prof.label}</span>
@@ -194,3 +194,4 @@ export default function HomeLiveRadarPage() {
     </div>
   );
 }
+
