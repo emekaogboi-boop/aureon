@@ -22,11 +22,25 @@ export default function HomeLiveRadarPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [emergencyArmed, setEmergencyArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<{ id: string; label: string; mt5_login: number }[]>([
+    { id: "exness_demo_primary", label: "Exness Demo Primary", mt5_login: 486499678 },
+    { id: "prop_eval_100k", label: "Prop Evaluation 100K", mt5_login: 0 },
+  ]);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>("exness_demo_primary");
+
+  useEffect(() => {
+    fetch("/api/account-profiles", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.profiles?.length) setProfiles(d.profiles);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadTelemetry = useCallback(async () => {
     try {
       setError(null);
-      const data = await fetchBotTelemetry();
+      const data = await fetchBotTelemetry(selectedProfileId);
       setStatus(data.status);
       setControls(data.controls);
       setSource(data.source);
@@ -35,7 +49,7 @@ export default function HomeLiveRadarPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedProfileId]);
 
   useEffect(() => {
     loadTelemetry();
@@ -48,7 +62,7 @@ export default function HomeLiveRadarPage() {
     const next = !status.algo_enabled;
     setBusyId("MASTER");
     try {
-      await updateMasterAlgoEnabled(next);
+      await updateMasterAlgoEnabled(next, selectedProfileId);
       setStatus({ ...status, algo_enabled: next, gate_state: next ? "ARMED" : "PAUSED" });
       if (next) setEmergencyArmed(false);
     } catch (err) {
@@ -62,7 +76,7 @@ export default function HomeLiveRadarPage() {
     if (!emergencyArmed) { setEmergencyArmed(true); return; }
     setBusyId("ESTOP");
     try {
-      await triggerEmergencyStop();
+      await triggerEmergencyStop(selectedProfileId);
       setStatus((prev) => (prev ? { ...prev, algo_enabled: false, gate_state: "EMERGENCY_STOP" } : prev));
       setEmergencyArmed(false);
     } catch (err) {
@@ -85,7 +99,6 @@ export default function HomeLiveRadarPage() {
 
   const gate = deriveGate();
   const gateInfo = GATE_META[gate];
-  const isLive = status?.execution_mode === "LIVE";
   const equity = status?.equity ?? 1000;
   const dailyLimitPct = status?.daily_loss_limit_pct ?? 10.0;
   const dailyLossRemUsd = Math.max(0, equity * (dailyLimitPct / 100) - Math.max(0, -(status?.daily_pnl ?? 0)));
@@ -108,9 +121,6 @@ export default function HomeLiveRadarPage() {
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className={"px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border " + (isLive ? "bg-red-50 text-[#DC2626] border-[#DC2626]/30" : "bg-slate-100 text-[#0B1F3A] border-slate-200")}>
-              {isLive ? "LIVE" : "DEMO"}
-            </span>
             <button onClick={loadTelemetry} aria-label="Refresh telemetry" className="p-2 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-[#0B1F3A]">
               <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
             </button>
@@ -119,6 +129,23 @@ export default function HomeLiveRadarPage() {
       </div>
 
       <div className="mx-auto max-w-4xl px-4 pt-5 space-y-5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {profiles.map((prof) => {
+            const active = prof.id === selectedProfileId;
+            return (
+              <button
+                key={prof.id}
+                type="button"
+                onClick={() => { setLoading(true); setSelectedProfileId(prof.id); }}
+                className={"px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 " + (active ? "bg-[#0B1F3A] text-white border-[#0B1F3A] shadow-sm" : "bg-white text-[#64748B] border-slate-200 hover:border-slate-300")}
+              >
+                <span className={"w-1.5 h-1.5 rounded-full " + (active ? "bg-[#16A34A]" : "bg-slate-300")} />
+                <span>{prof.label}</span>
+                {prof.mt5_login > 0 && <span className="font-mono text-[10px] opacity-75">#{prof.mt5_login}</span>}
+              </button>
+            );
+          })}
+        </div>
         {error && <div className="rounded-xl border border-[#DC2626]/30 bg-red-50 px-4 py-3 text-xs text-[#DC2626] font-mono">{error}</div>}
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
@@ -162,7 +189,7 @@ export default function HomeLiveRadarPage() {
           </div>
         </div>
 
-        <LiveSetupRadarPanel />
+        <LiveSetupRadarPanel profileId={selectedProfileId} />
       </div>
     </div>
   );

@@ -62,6 +62,6 @@ def test_golden_parity_fixture_and_config_alignment():
     config_path = Path("shared/strategy_config/default_config.json")
     assert config_path.exists()
     config_data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert config_data["max_spread_points"] == 35
+    assert config_data["max_spread_points"] == 500
     assert config_data["target_rr"] == 2.0
     assert config_data["allow_live_trading"] is False

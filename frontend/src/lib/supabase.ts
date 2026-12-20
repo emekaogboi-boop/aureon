@@ -74,15 +74,16 @@ function supabaseHeaders(): Record<string, string> {
   };
 }
 
-export async function fetchBotTelemetry(): Promise<{
+export async function fetchBotTelemetry(profileId = "exness_demo_primary"): Promise<{
   status: BotStatusRow;
   controls: StrategyControlRow[];
   trades: TradeJournalRow[];
   source: "supabase" | "local";
 }> {
+  const rowId = `aureon_profile_${profileId}`;
   if (isSupabaseConfigured) {
     const [statusRes, controlsRes, tradesRes] = await Promise.all([
-      fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=eq.aureon_xauusd_primary&select=*`, {
+      fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=in.(${encodeURIComponent(rowId)},aureon_xauusd_primary)&select=*`, {
         headers: supabaseHeaders(),
         cache: "no-store",
       }),
@@ -101,12 +102,14 @@ export async function fetchBotTelemetry(): Promise<{
     }
 
     const statusRows: BotStatusRow[] = await statusRes.json();
+    const exactRow = statusRows.find((r) => r.id === rowId);
+    const chosenRow = exactRow ?? (profileId === "exness_demo_primary" ? statusRows[0] : undefined);
     const controls: StrategyControlRow[] = await controlsRes.json();
     const trades: TradeJournalRow[] = await tradesRes.json();
 
     return {
-      status: statusRows[0] ?? {
-        id: "aureon_xauusd_primary",
+      status: chosenRow ?? {
+        id: rowId,
         symbol: "XAUUSDm",
         account_login: 486499678,
         execution_mode: "DEMO",
@@ -226,9 +229,12 @@ export async function updateStrategyEnabled(strategyId: string, enabled: boolean
   }
 }
 
-export async function updateMasterAlgoEnabled(algoEnabled: boolean): Promise<void> {
+export async function updateMasterAlgoEnabled(algoEnabled: boolean, profileId = "exness_demo_primary"): Promise<void> {
   if (!isSupabaseConfigured) return;
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=eq.aureon_xauusd_primary`, {
+  const targetIds = profileId === "exness_demo_primary"
+    ? `(${encodeURIComponent(`aureon_profile_${profileId}`)},aureon_xauusd_primary)`
+    : `(${encodeURIComponent(`aureon_profile_${profileId}`)})`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=in.${targetIds}`, {
     method: "PATCH",
     headers: supabaseHeaders(),
     body: JSON.stringify({ algo_enabled: algoEnabled }),
@@ -238,11 +244,14 @@ export async function updateMasterAlgoEnabled(algoEnabled: boolean): Promise<voi
   }
 }
 
-export async function triggerEmergencyStop(): Promise<void> {
+export async function triggerEmergencyStop(profileId = "exness_demo_primary"): Promise<void> {
   if (!isSupabaseConfigured) return;
   const now = new Date().toISOString();
+  const targetIds = profileId === "exness_demo_primary"
+    ? `(${encodeURIComponent(`aureon_profile_${profileId}`)},aureon_xauusd_primary)`
+    : `(${encodeURIComponent(`aureon_profile_${profileId}`)})`;
   const [statusRes, stratRes] = await Promise.all([
-    fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=eq.aureon_xauusd_primary`, {
+    fetch(`${SUPABASE_URL}/rest/v1/bot_status?id=in.${targetIds}`, {
       method: "PATCH",
       headers: supabaseHeaders(),
       body: JSON.stringify({ algo_enabled: false }),

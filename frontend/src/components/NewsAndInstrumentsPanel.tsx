@@ -177,12 +177,9 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
           <div className="flex items-center space-x-2 min-w-0">
             <Layers className="w-4 h-4 shrink-0 text-[#1D4ED8]" />
             <h2 className="text-xs font-bold tracking-wider uppercase text-[#0B1F3A] break-words">
-              Active Instruments (Demo Mode)
+              Active Instruments
             </h2>
           </div>
-          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#0B1F3A] text-white shrink-0">
-            DEMO ONLY
-          </span>
         </div>
 
         <div className="space-y-2.5">

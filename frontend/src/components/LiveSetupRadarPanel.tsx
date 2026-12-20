@@ -32,7 +32,7 @@ function CriterionRow({ label, met, detail }: { label: string; met: boolean; det
   );
 }
 
-export default function LiveSetupRadarPanel() {
+export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" }: { profileId?: string }) {
   const [symbolsMap, setSymbolsMap] = useState<Record<string, SymbolRadarData>>({});
   const [selectedSym, setSelectedSym] = useState<string>("XAUUSDm");
   const [status, setStatus] = useState<string>("SYNCING");
@@ -41,7 +41,7 @@ export default function LiveSetupRadarPanel() {
     let active = true;
     async function loadRadar() {
       try {
-        const res = await fetch("/api/setup-radar", { cache: "no-store" });
+        const res = await fetch(`/api/setup-radar?profile_id=${encodeURIComponent(profileId)}`, { cache: "no-store" });
         if (res.ok && active) {
           const data = await res.json();
           setStatus(data.status ?? "LIVE_SYNCED");
@@ -56,7 +56,7 @@ export default function LiveSetupRadarPanel() {
     loadRadar();
     const timer = setInterval(loadRadar, 10000);
     return () => { active = false; clearInterval(timer); };
-  }, []);
+  }, [profileId]);
 
   const keys = Object.keys(symbolsMap).length > 0 ? Object.keys(symbolsMap) : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTEC_x100m"];
   const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0];

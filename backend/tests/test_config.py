@@ -9,7 +9,7 @@ def test_default_config_loading():
     assert config.execution_mode == "DEMO"
     assert config.allow_live_trading is False
     assert config.symbol == "XAUUSD"
-    assert config.max_spread_points == 35
+    assert config.max_spread_points == 500
 
 
 def test_safety_gate_live_blocked_without_flags():

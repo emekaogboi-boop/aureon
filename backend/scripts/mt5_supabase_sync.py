@@ -36,9 +36,14 @@ SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
+PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "exness_demo_primary").strip() or "exness_demo_primary"
+BOT_ROW_ID = f"aureon_profile_{PROFILE_ID}"
 
 
-def find_mql5_files_dir() -> Path | None:
+def find_mql5_files_dir(term_exe: str | None = None) -> Path | None:
+    explicit_dir = os.getenv("MT5_MQL5_FILES_DIR", "").strip()
+    if explicit_dir and Path(explicit_dir).exists():
+        return Path(explicit_dir)
     appdata = os.getenv("APPDATA", "")
     if not appdata:
         return None
@@ -48,6 +53,14 @@ def find_mql5_files_dir() -> Path | None:
     candidates = list(term_root.glob("*/MQL5/Files"))
     if not candidates:
         return None
+    if term_exe:
+        target_install = str(Path(term_exe).resolve().parent).lower()
+        for c in candidates:
+            origin = c.parents[1] / "origin.txt"
+            if origin.exists():
+                raw = origin.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip().lower()
+                if raw == target_install:
+                    return c
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
@@ -190,19 +203,20 @@ def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
             continue
     if not radars:
         return
-    payload = {"updated_utc": now_utc.isoformat(), "symbols": radars}
-    try:
-        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
-            "strategy_id": "SETUP_RADAR_STATE",
-            "display_name": json.dumps(payload, separators=(",", ":")),
-            "enabled": True,
-            "risk_per_trade_pct": 0.0,
-            "max_trades_per_day": 0,
-            "max_spread_points": 0,
-            "updated_at_utc": now_utc.isoformat(),
-        }], prefer="resolution=merge-duplicates,return=minimal")
-    except Exception:
-        pass
+    payload = {"updated_utc": now_utc.isoformat(), "profile_id": PROFILE_ID, "symbols": radars}
+    for tid in [f"SETUP_RADAR_STATE_{PROFILE_ID}", "SETUP_RADAR_STATE"]:
+        try:
+            supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
+                "strategy_id": tid,
+                "display_name": json.dumps(payload, separators=(",", ":")),
+                "enabled": True,
+                "risk_per_trade_pct": 0.0,
+                "max_trades_per_day": 0,
+                "max_spread_points": 0,
+                "updated_at_utc": now_utc.isoformat(),
+            }], prefer="resolution=merge-duplicates,return=minimal")
+        except Exception:
+            pass
 
 
 def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
@@ -277,7 +291,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     open_risk_pct = compute_open_risk_pct(positions, equity)
 
     news_state = evaluate_news_state(now_utc)
-    files_dir = find_mql5_files_dir()
+    files_dir = find_mql5_files_dir(term_exe)
     write_state_ok = write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct, news_state, acct_check, day_start_equity)
 
     for p in positions:
@@ -287,7 +301,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         be_armed = (direction == "LONG" and p.sl >= p.price_open) or (direction == "SHORT" and 0 < p.sl <= p.price_open)
         trade_row = {
             "ticket": int(p.ticket),
-            "strategy_id": strategy_from_comment(p.comment),
+            "strategy_id": f"{strategy_from_comment(p.comment)}@{account_login}",
             "symbol": str(p.symbol),
             "execution_mode": "DEMO",
             "direction": direction,
@@ -308,7 +322,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
             continue
         closed_row = {
             "ticket": int(d.position_id),
-            "strategy_id": strategy_from_comment(d.comment),
+            "strategy_id": f"{strategy_from_comment(d.comment)}@{account_login}",
             "symbol": SYMBOL,
             "execution_mode": "DEMO",
             "direction": "SHORT" if int(d.type) == mt5.DEAL_TYPE_BUY else "LONG",
@@ -346,10 +360,12 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "open_positions": open_positions,
         "last_heartbeat_utc": now_utc.isoformat(),
     }
+    prof_row = dict(status_payload, id=BOT_ROW_ID, execution_mode="DEMO", active_strategy="PORTFOLIO_ALL")
+    supabase_request("POST", "bot_status?on_conflict=id", [prof_row], prefer="resolution=merge-duplicates,return=minimal")
     supabase_request("PATCH", "bot_status?id=eq.aureon_xauusd_primary", status_payload)
     try:
         supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
-            "strategy_id": "ACCOUNT_VERIFY_STATE",
+            "strategy_id": f"ACCOUNT_VERIFY_STATE_{PROFILE_ID}",
             "display_name": json.dumps(acct_check, separators=(",", ":")),
             "enabled": bool(acct_check["verified"]),
             "risk_per_trade_pct": 0.0,

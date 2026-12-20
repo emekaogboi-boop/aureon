@@ -31,3 +31,4 @@ data/parquet_backup/
 *.ex5
 
 .env.supabase
+aureon_vps_bundle.zip
