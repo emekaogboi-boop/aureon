@@ -9,6 +9,7 @@ export default function AutopsyPage() {
   const [loading, setLoading] = useState(true);
   const [filterAction, setFilterAction] = useState<string>("ALL");
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const [showHeartbeats, setShowHeartbeats] = useState<boolean>(false);
   const [selectedItem, setSelectedItem] = useState<AutopsyItem | null>(null);
 
   useEffect(() => {
@@ -25,8 +26,16 @@ export default function AutopsyPage() {
     load();
   }, []);
 
+  const isHeartbeat = (item: AutopsyItem) =>
+    item.reason.toLowerCase().includes("tick_evaluated") ||
+    item.action.toUpperCase() === "SKIPPED";
+
   const filteredItems = items.filter((item) => {
-    const matchesAction = filterAction === "ALL" || item.action === filterAction;
+    if (!showHeartbeats && filterAction === "ALL" && isHeartbeat(item)) return false;
+    const matchesAction =
+      filterAction === "ALL" ||
+      item.action.toUpperCase() === filterAction ||
+      (filterAction === "REJECTED" && item.action.toUpperCase() === "BLOCKED");
     const matchesSearch =
       item.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.reason.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -137,6 +146,17 @@ export default function AutopsyPage() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowHeartbeats((v) => !v)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                showHeartbeats
+                  ? "border-[#0B1F3A] bg-[#0B1F3A] text-white"
+                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {showHeartbeats ? "Hide Heartbeats" : "Show Heartbeats"}
+            </button>
             {["ALL", "EXECUTED", "REJECTED", "SKIPPED"].map((status) => (
               <button
                 key={status}
