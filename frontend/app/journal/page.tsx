@@ -5,6 +5,8 @@ import Link from "next/link";
 import { TradeJournalRow, fetchBotTelemetry } from "@/src/lib/supabase";
 import { Activity, BookOpen, RefreshCw } from "lucide-react";
 
+function explainTrade(t: TradeJournalRow) { const [s, a] = t.strategy_id.split("@"); const acct = a === "80667386" ? "Prop #80667386" : a === "486499678" ? "Exness #486499678" : a ? `#${a}` : "Primary"; const d = t.direction === "LONG" ? "bullish buy" : "bearish sell"; const name = s.includes("01") ? "STRAT_01 FVG" : s.includes("02") ? "STRAT_02 Break/Retest" : s.includes("03") ? "STRAT_03 Breaker" : s; const setup = s.includes("01") ? `M15 bias aligned with M5 Fair Value Gap; ${d} entry at ${Number(t.entry_price).toFixed(2)}.` : s.includes("02") ? `H1 trend confirmed M15 breakout + M5 retest; ${d} entry at ${Number(t.entry_price).toFixed(2)}.` : `H4 bias confirmed H1 breaker flip + M15 reaction; ${d} entry at ${Number(t.entry_price).toFixed(2)}.`; const p = Number(t.pnl || 0); const out = t.status === "OPEN" ? "Position active under break-even and risk guardrails." : p > 0 ? `Closed in profit at ${Number(t.exit_price ?? t.entry_price).toFixed(2)} (+$${p.toFixed(2)} / +${Number(t.pnl_r).toFixed(2)}R).` : `Stopped out at ${Number(t.exit_price ?? t.entry_price).toFixed(2)} (-$${Math.abs(p).toFixed(2)} / ${Number(t.pnl_r).toFixed(2)}R) within risk cap.`; return { acct, name, text: `${setup} ${out}` }; }
+
 export default function JournalPage() {
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [filterSym, setFilterSym] = useState<string>("ALL");
@@ -83,7 +85,7 @@ export default function JournalPage() {
                 <button key={sym} type="button" onClick={() => setFilterSym(sym)} className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold ${filterSym === sym ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-[#64748B]"}`}>
                   {sym}
                 </button>
-              ))}
+              ); })}
             </div>
           </div>
 
@@ -91,17 +93,17 @@ export default function JournalPage() {
             <p className="text-xs text-slate-500 py-4">No executed trades recorded for {filterSym} yet.</p>
           ) : (
             <div className="space-y-2">
-              {filtered.map((t) => (
+              {filtered.map((t) => { const info = explainTrade(t); return (
                 <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5 text-xs">
                   <div>
                     <div className="flex items-center gap-1.5 font-bold">
                       <span className={`px-1.5 py-0.5 rounded text-[10px] text-white ${t.direction === "LONG" ? "bg-[#16A34A]" : "bg-[#DC2626]"}`}>{t.direction}</span>
                       <span className="font-mono text-[#0B1F3A]">{t.symbol}</span>
-                      <span className="font-mono text-[#64748B]">{t.strategy_id.replace("STRAT_", "S")}</span>
+                      <span className="font-mono text-[#64748B]">{info.acct} &bull; {info.name}</span>
                       {t.breakeven_armed && <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/10 text-[#1D4ED8] text-[10px] font-mono">BE</span>}
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      Entry {Number(t.entry_price).toFixed(2)} &rarr; {t.exit_price != null ? Number(t.exit_price).toFixed(2) : "TP " + Number(t.take_profit).toFixed(2)}
+                      Entry {Number(t.entry_price).toFixed(2)} &rarr; {t.exit_price != null ? Number(t.exit_price).toFixed(2) : "TP " + Number(t.take_profit).toFixed(2)}</div><div className="text-[11px] text-slate-600 mt-1">{info.text}
                     </div>
                   </div>
                   <div className="text-right font-mono">
@@ -109,7 +111,7 @@ export default function JournalPage() {
                     <div className="text-[11px] text-slate-500">{fmtUsd(Number(t.pnl))}</div>
                   </div>
                 </div>
-              ))}
+              ); })}
             </div>
           )}
         </div>
