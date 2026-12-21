@@ -5,7 +5,7 @@ import Link from "next/link";
 import { TradeJournalRow, fetchBotTelemetry } from "@/src/lib/supabase";
 import { Activity, BookOpen, RefreshCw } from "lucide-react";
 
-function explainTrade(t: TradeJournalRow) { const [s, a] = t.strategy_id.split("@"); const acct = a === "80667386" ? "Prop #80667386" : a === "486499678" ? "Exness #486499678" : a ? `#${a}` : "Primary"; const d = t.direction === "LONG" ? "bullish buy" : "bearish sell"; const name = s.includes("01") ? "STRAT_01 FVG" : s.includes("02") ? "STRAT_02 Break/Retest" : s.includes("03") ? "STRAT_03 Breaker" : s; const setup = s.includes("01") ? `M15 bias aligned with M5 Fair Value Gap; ${d} entry at ${Number(t.entry_price).toFixed(2)}.` : s.includes("02") ? `H1 trend confirmed M15 breakout + M5 retest; ${d} entry at ${Number(t.entry_price).toFixed(2)}.` : `H4 bias confirmed H1 breaker flip + M15 reaction; ${d} entry at ${Number(t.entry_price).toFixed(2)}.`; const p = Number(t.pnl || 0); const out = t.status === "OPEN" ? "Position active under break-even and risk guardrails." : p > 0 ? `Closed in profit at ${Number(t.exit_price ?? t.entry_price).toFixed(2)} (+$${p.toFixed(2)} / +${Number(t.pnl_r).toFixed(2)}R).` : `Stopped out at ${Number(t.exit_price ?? t.entry_price).toFixed(2)} (-$${Math.abs(p).toFixed(2)} / ${Number(t.pnl_r).toFixed(2)}R) within risk cap.`; return { acct, name, text: `${setup} ${out}` }; }
+function explainTrade(t: TradeJournalRow) { const [s, a] = t.strategy_id.split("@"); const acct = a === "80667386" ? "Prop #80667386" : a === "486499678" ? "Exness #486499678" : a ? "#" + a : "Primary"; const d = t.direction === "LONG" ? "bullish buy" : "bearish sell"; const name = s.includes("01") ? "STRAT_01 FVG" : s.includes("02") ? "STRAT_02 Break/Retest" : s.includes("03") ? "STRAT_03 Breaker" : s; const px = Number(t.entry_price).toFixed(2); const setup = s.includes("01") ? "M15 bias aligned with M5 Fair Value Gap; " + d + " entry at " + px + "." : s.includes("02") ? "H1 trend confirmed M15 breakout + M5 retest; " + d + " entry at " + px + "." : "H4 bias confirmed H1 breaker flip + M15 reaction; " + d + " entry at " + px + "."; const p = Number(t.pnl || 0); const ex = Number(t.exit_price ?? t.entry_price).toFixed(2); const r = Number(t.pnl_r).toFixed(2); const out = t.status === "OPEN" ? "Position active under break-even and risk guardrails." : p > 0 ? "Closed in profit at " + ex + " (+$" + p.toFixed(2) + " / +" + r + "R)." : "Stopped out at " + ex + " (-$" + Math.abs(p).toFixed(2) + " / " + r + "R) within risk cap."; return { acct, name, text: setup + " " + out }; }
 
 export default function JournalPage() {
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
@@ -85,7 +85,7 @@ export default function JournalPage() {
                 <button key={sym} type="button" onClick={() => setFilterSym(sym)} className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold ${filterSym === sym ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-[#64748B]"}`}>
                   {sym}
                 </button>
-              ); })}
+              ))}
             </div>
           </div>
 
