@@ -112,7 +112,7 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
     },
     {
       canonical: "NASDAQ100",
-      broker: "USTEC_x100m",
+      broker: "USTECm",
       cls: "INDEX",
       sched: "Mon-Fri 13:30-20:00 UTC",
       cap: "300 pts",

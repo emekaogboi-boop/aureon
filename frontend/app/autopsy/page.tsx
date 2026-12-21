@@ -101,7 +101,7 @@ export default function AutopsyPage() {
               Trade Autopsy &amp; Decision Telemetry
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Deterministic audit log of XAUUSD setup validations, spread gates, and execution decisions (UTC).
+              Deterministic audit log of multi-asset setup validations, spread gates, and execution decisions (UTC).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

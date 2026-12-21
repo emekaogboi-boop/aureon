@@ -68,16 +68,7 @@ export async function fetchTrades(): Promise<Trade[]> {
   }
 }
 
-export async function fetchAutopsy(): Promise<AutopsyItem[]> {
-  try {
-    if (isRemoteCloudHost()) return FALLBACK_AUTOPSY;
-    const res = await fetch(`${API_BASE}/api/autopsy`, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok) throw new Error("Failed to fetch autopsy");
-     return await res.json();
-       } catch {
-    return FALLBACK_AUTOPSY;
-  }
-}
+export async function fetchAutopsy(): Promise<AutopsyItem[]> { const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""; const sbKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ""; if (sbUrl && sbKey) { try { const sbRes = await fetch(`${sbUrl}/rest/v1/autopsy_events?select=*&order=created_at_utc.desc&limit=100`, { headers: { apikey: sbKey, Authorization: `Bearer ${sbKey}` }, cache: "no-store" }); if (sbRes.ok) { const rows = await sbRes.json(); if (Array.isArray(rows)) { return rows.map((r: Record<string, unknown>, idx: number) => { const meta = (r.metadata && typeof r.metadata === "object" ? r.metadata : {}) as Record<string, unknown>; const ev = String(r.event_type ?? r.reason ?? "EVALUATED").toUpperCase(); const action: "EXECUTED" | "SKIPPED" | "BLOCKED" = ev.includes("EXEC") || ev.includes("BUY") || ev.includes("SELL") || ev.includes("FILL") ? "EXECUTED" : ev.includes("BLOCK") || ev.includes("HALT") || ev.includes("REJECT") || ev.includes("LIMIT") ? "BLOCKED" : "SKIPPED"; const ts = String(meta.timestamp_utc ?? r.created_at_utc ?? new Date().toISOString()).replace("T", " ").replace(/\.\d+Z?$/, " UTC"); return { id: String(r.id ?? `EVT-${idx}`).slice(0, 8).toUpperCase(), timestamp: ts, symbol: String(meta.symbol ?? r.strategy_id ?? "MULTI"), action, reason: String(r.reason || r.event_type || "Evaluated"), timeframe: String(meta.timeframe ?? "M5"), fvgSizePts: Number(meta.fvg_size_pts ?? meta.fvgSizePts ?? 0), spreadPts: Number(r.spread_points ?? 0), details: JSON.stringify(meta) }; }); } } } catch {} } try { if (isRemoteCloudHost()) return []; const res = await fetch(`${API_BASE}/api/autopsy`, { signal: AbortSignal.timeout(2500) }); if (!res.ok) throw new Error("Failed"); return await res.json(); } catch { return []; } }
 export async function fetchConfig(): Promise<ConfigData> {
   try {
     if (isRemoteCloudHost()) return { allowLiveTrading: false, riskPerTradePct: 0.25, maxDailyLossPct: 1.0, maxDrawdownPct: 5.0, sessionStartUtc: "07:00", sessionEndUtc: "17:00", maxSpreadPts: 35.0 };
