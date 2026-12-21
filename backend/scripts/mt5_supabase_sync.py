@@ -12,6 +12,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 from backend.app.news.calendar_provider import evaluate_news_state
+from backend.scripts.demo_gate import GATE_TTL_SECONDS, atomic_write, gate_line, master_enabled, strategy_flags, verify_demo_account
 
 try:
     import MetaTrader5 as mt5
@@ -30,39 +31,34 @@ def _autoload_env() -> None:
 
 _autoload_env()
 SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 _default_syms = "XAUUSD,BTCUSD,EURUSD,US100" if os.getenv("AUREON_PROFILE_ID") == "prop_eval_100k" else "XAUUSDm,BTCUSDm,EURUSDm,USTECm"
 SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", _default_syms).split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
-PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "exness_demo_primary").strip() or "exness_demo_primary"
+PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "").strip()
 BOT_ROW_ID = f"aureon_profile_{PROFILE_ID}"
 
 
 def find_mql5_files_dir(term_exe: str | None = None) -> Path | None:
     explicit_dir = os.getenv("MT5_MQL5_FILES_DIR", "").strip()
-    if explicit_dir and Path(explicit_dir).exists():
-        return Path(explicit_dir)
-    appdata = os.getenv("APPDATA", "")
-    if not appdata:
+    if explicit_dir:
+        path = Path(explicit_dir)
+        return path if path.is_dir() else None
+    if not term_exe or not os.getenv("APPDATA"):
         return None
-    term_root = Path(appdata) / "MetaQuotes" / "Terminal"
-    if not term_root.exists():
-        return None
-    candidates = list(term_root.glob("*/MQL5/Files"))
-    if not candidates:
-        return None
-    if term_exe:
-        target_install = str(Path(term_exe).resolve().parent).lower()
-        for c in candidates:
-            origin = c.parents[1] / "origin.txt"
-            if origin.exists():
-                raw = origin.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip().lower()
-                if raw == target_install:
-                    return c
-    return max(candidates, key=lambda p: p.stat().st_mtime)
+    candidates = list((Path(os.environ["APPDATA"]) / "MetaQuotes" / "Terminal").glob("*/MQL5/Files"))
+    target_install = str(Path(term_exe).resolve().parent).lower()
+    matches = []
+    for c in candidates:
+        origin = c.parents[1] / "origin.txt"
+        if origin.exists():
+            raw = origin.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip().lower()
+            if raw == target_install:
+                matches.append(c)
+    return matches[0] if len(matches) == 1 else None
 
 
 def supabase_request(method: str, path: str, payload: dict | list | None = None, prefer: str = "return=minimal"):
@@ -111,61 +107,26 @@ def compute_open_risk_pct(positions: list, equity: float) -> float:
     return round((total_risk_usd / equity) * 100.0, 4)
 
 
-def evaluate_account_verification(remote_controls: list[dict], mt5_login: int, mt5_server: str) -> dict:
-    default_profile = {
-        "id": "exness_demo_primary",
-        "label": "Exness Demo Primary",
-        "category": "PERSONAL_DEMO",
-        "mt5_login": 486499678,
-        "mt5_server": "Exness-MT5Trial10",
-        "risk_basis": "EQUITY",
-        "risk_pct": 1.0,
-        "daily_loss_pct": 10.0,
-        "max_dd_pct": 0.0,
-        "dd_mode": "STATIC",
-    }
-    state = {"active_profile_id": "exness_demo_primary", "profiles": [default_profile]}
-    for row in remote_controls:
-        if str(row.get("strategy_id", "")) == "ACCOUNT_MANAGER_STATE" and row.get("display_name"):
-            try:
-                parsed = json.loads(str(row["display_name"]))
-                if isinstance(parsed, dict) and parsed.get("profiles"):
-                    state = parsed
-            except Exception:
-                pass
-            break
-    active_id = str(state.get("active_profile_id", "exness_demo_primary"))
-    active = next((p for p in state["profiles"] if str(p.get("id")) == active_id), state["profiles"][0])
-    expected_login = int(active.get("mt5_login", 0) or 0)
-    expected_server = str(active.get("mt5_server", "") or "").strip()
-    login_ok = (expected_login == 0) or (expected_login == mt5_login)
-    server_ok = (not expected_server) or (expected_server.lower() == mt5_server.strip().lower())
-    verified = bool(login_ok and server_ok)
-    return {
-        "verified": verified,
-        "mt5_login": mt5_login,
-        "mt5_server": mt5_server,
-        "expected_login": expected_login,
-        "expected_server": expected_server,
-        "active_profile": active,
-    }
+def evaluate_account_verification(remote_controls: list[dict], mt5_login: int, mt5_server: str,
+                                  trade_mode=None) -> dict:
+    return verify_demo_account(remote_controls, mt5_login, mt5_server, trade_mode, PROFILE_ID,
+                               os.getenv("AUREON_EXPECTED_LOGIN", ""),
+                               os.getenv("AUREON_EXPECTED_SERVER", ""))
 
 
-def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: list[dict], stale_tick: bool, open_risk_pct: float, news_state: dict, acct_check: dict | None = None, eod_equity: float = 0.0) -> None:
-    if files_dir is None:
-        return
-    strat_map = {"STRAT_01": True, "STRAT_02": True, "STRAT_03": True}
-    for row in controls:
-        sid = str(row.get("strategy_id", ""))
-        if "STRAT_01" in sid:
-            strat_map["STRAT_01"] = bool(row.get("enabled", True))
-        elif "STRAT_02" in sid:
-            strat_map["STRAT_02"] = bool(row.get("enabled", True))
-        elif "STRAT_03" in sid:
-            strat_map["STRAT_03"] = bool(row.get("enabled", True))
+def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[dict], stale_tick: bool,
+                          open_risk_pct: float, news_state: dict, acct_check: dict | None = None,
+                          eod_equity: float = 0.0, issued_epoch: int | None = None) -> None:
+    flags = strategy_flags(controls)
+    account = acct_check or {}
+    enabled = algo_enabled is True and not stale_tick and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true"
+    lease = gate_line(issued_epoch if issued_epoch is not None else int(time.time()),
+                      account, enabled, flags, news_state)
+    # Legacy files are telemetry only; never arm an old EA through this bridge.
+    strat_map = {f"STRAT_0{i}": flag for i, flag in enumerate(flags, 1)}
     gate_doc = {
         "updated_utc": datetime.now(timezone.utc).isoformat(),
-        "algo_enabled": bool(algo_enabled and not stale_tick),
+        "algo_enabled": False,
         "stale_tick": bool(stale_tick),
         "open_risk_pct": open_risk_pct,
         "max_open_risk_pct": 0.30 if "prop" in str(((acct_check or {}).get("active_profile") or {}).get("id", "")).lower() else 3.0,
@@ -175,7 +136,7 @@ def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: 
         "strat_01_enabled": strat_map["STRAT_01"],
         "strat_02_enabled": strat_map["STRAT_02"],
         "strat_03_enabled": strat_map["STRAT_03"],
-        "account_verified": bool((acct_check or {}).get("verified", True)),
+        "account_verified": account.get("verified") is True,
         "risk_basis": str(((acct_check or {}).get("active_profile") or {}).get("risk_basis", "EQUITY")),
         "dd_mode": str(((acct_check or {}).get("active_profile") or {}).get("dd_mode", "TRAILING_HWM")),
         "initial_balance": float(((acct_check or {}).get("active_profile") or {}).get("initial_balance", 0.0) or 0.0),
@@ -185,9 +146,8 @@ def write_gate_state_file(files_dir: Path | None, algo_enabled: bool, controls: 
         "eod_equity": round(float(eod_equity), 2),
     }
     for fname, doc in [("aureon_gate_state.json", gate_doc), ("aureon_news_state.json", news_state)]:
-        tmp = files_dir / f"{fname}.tmp"
-        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
-        tmp.replace(files_dir / fname)
+        atomic_write(files_dir / fname, json.dumps(doc, separators=(",", ":"), ensure_ascii=True))
+    atomic_write(files_dir / "aureon_demo_gate_v1.txt", lease)
 
 
 def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
@@ -244,18 +204,19 @@ def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[
 
 def find_mt5_terminal_exe() -> str | None:
     env_p = os.getenv("MT5_TERMINAL_PATH", "").strip()
-    if env_p and Path(env_p).exists():
-        return env_p
-    for p in [Path(r"C:\Program Files\MetaTrader 5\terminal64.exe"), Path(r"C:\Program Files\MetaTrader 5 EXNESS\terminal64.exe")]:
-        if p.exists():
-            return str(p)
-    return None
+    return env_p if env_p and Path(env_p).is_file() else None
 
 def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object, autopsy_offset: int) -> tuple[float, float, object, int]:
     if mt5 is None:
         raise RuntimeError("MetaTrader5 Python package is not installed in active environment.")
     term_exe = find_mt5_terminal_exe()
-    if not (mt5.initialize(path=term_exe) if term_exe else mt5.initialize()):
+    files_dir = find_mql5_files_dir(term_exe)
+    if not PROFILE_ID or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in PROFILE_ID):
+        raise RuntimeError("Explicit AUREON_PROFILE_ID required.")
+    if not term_exe or files_dir is None:
+        raise RuntimeError("Explicit MT5 terminal and unambiguous MQL5 Files directory required.")
+    issued_epoch = int(time.time())
+    if not mt5.initialize(path=term_exe):
         raise RuntimeError(f"MetaTrader 5 terminal unavailable ({mt5.last_error()}); skipping Supabase status write.")
 
     acct = mt5.account_info()
@@ -275,25 +236,43 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
 
     remote_status = supabase_request("GET", f"bot_status?id=eq.aureon_profile_{PROFILE_ID}&select=algo_enabled") or []
     remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled,display_name") or []
-    acct_check = evaluate_account_verification(remote_controls, account_login, account_server)
-    cloud_algo = bool(remote_status[0].get("algo_enabled", True)) if remote_status else True
-    algo_enabled = terminal_algo and cloud_algo
+    acct_check = evaluate_account_verification(remote_controls, account_login, account_server, getattr(acct, "trade_mode", None))
+    if acct_check["verified"] is not True:
+        atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        raise RuntimeError("Demo account binding failed; telemetry and entries blocked.")
+    terminal_info = mt5.terminal_info()
+    cloud_algo = master_enabled(remote_status)
+    algo_enabled = (terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
+                    and bool(getattr(terminal_info, "connected", False))
+                    and bool(getattr(terminal_info, "trade_allowed", False))
+                    and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true")
 
-    tick = next((mt5.symbol_info_tick(sym) for sym in (SYMBOL, "XAUUSDm", "XAUUSD") if mt5.symbol_info_tick(sym) is not None), None)
+    tick = mt5.symbol_info_tick(SYMBOL)
     spread_points = 0
     stale_tick = True
     if tick is not None and tick.bid > 0 and tick.ask > 0:
         spread_points = int(round((tick.ask - tick.bid) * 1000.0))
-        tick_age = max(0, int(time.time()) - int(tick.time))
-        stale_tick = tick_age > STALE_TICK_MAX_SEC
+        tick_age = int(time.time()) - int(tick.time)
+        stale_tick = tick_age < 0 or tick_age > STALE_TICK_MAX_SEC
 
     positions = [p for s in SYMBOLS for p in (mt5.positions_get(symbol=s) or [])]
     open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
     open_risk_pct = compute_open_risk_pct(positions, equity)
 
     news_state = evaluate_news_state(now_utc)
-    files_dir = find_mql5_files_dir(term_exe)
-    write_state_ok = write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct, news_state, acct_check, day_start_equity)
+    # Recheck the live terminal binding after external calls, before issuing a lease.
+    refreshed = mt5.account_info()
+    if (refreshed is None or int(refreshed.login) != account_login or
+            getattr(refreshed, "server", None) != account_server or getattr(refreshed, "trade_mode", None) != 0):
+        atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        raise RuntimeError("MT5 account changed during sync.")
+    write_gate_state_file(files_dir, algo_enabled, remote_controls, stale_tick, open_risk_pct,
+                          news_state, acct_check, day_start_equity, issued_epoch)
+    algo_enabled = (algo_enabled and not stale_tick and news_state.get("feed_healthy") is True
+                    and news_state.get("entry_blocked") is False
+                    and news_state.get("in_blackout") is False
+                    and any(strategy_flags(remote_controls))
+                    and 0 <= int(time.time()) - issued_epoch <= GATE_TTL_SECONDS)
 
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
@@ -361,7 +340,6 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     status_payload = {
         "symbol": SYMBOL,
         "account_login": account_login,
-        "algo_enabled": algo_enabled,
         "gate_state": "ARMED" if algo_enabled else "PAUSED",
         "balance": round(balance, 2),
         "equity": round(equity, 2),
@@ -373,8 +351,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "last_heartbeat_utc": now_utc.isoformat(),
     }
     prof_row = dict(status_payload, id=BOT_ROW_ID, execution_mode="DEMO", active_strategy="PORTFOLIO_ALL")
-    supabase_request("POST", "bot_status?on_conflict=id", [prof_row], prefer="resolution=merge-duplicates,return=minimal")
-    supabase_request("PATCH", "bot_status?id=eq.aureon_xauusd_primary", status_payload)
+    supabase_request("PATCH", f"bot_status?id=eq.{BOT_ROW_ID}", prof_row)
+    # The selected profile is authoritative; never overwrite another profile's legacy row.
     try:
         supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
             "strategy_id": f"ACCOUNT_VERIFY_STATE_{PROFILE_ID}",
@@ -438,7 +416,13 @@ def main() -> None:
                 peak_equity, day_start_equity, current_day, autopsy_offset
             )
             print(f"[{datetime.now(timezone.utc).isoformat()}] Synced OK | Equity=${peak_equity:,.2f}")
-        except (urllib.error.URLError, RuntimeError, OSError) as exc:
+        except Exception as exc:
+            try:
+                folder = find_mql5_files_dir(find_mt5_terminal_exe())
+                if folder is not None:
+                    atomic_write(folder / "aureon_demo_gate_v1.txt", "")
+            except OSError:
+                pass
             print(f"[{datetime.now(timezone.utc).isoformat()}] Sync warning: {exc}")
         time.sleep(POLL_INTERVAL_SEC)
 

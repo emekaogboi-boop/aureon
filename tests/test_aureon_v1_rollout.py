@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 from shared.strategy_config.instruments import instruments_affected_by_currency
-from backend.scripts.mt5_supabase_sync import evaluate_account_verification
+from backend.scripts.demo_gate import verify_demo_account
 
 
 def test_currency_instrument_mapping():
@@ -16,22 +16,21 @@ def test_account_verification_and_disarm_on_mismatch():
     controls = [{
         "strategy_id": "ACCOUNT_MANAGER_STATE",
         "display_name": json.dumps({
-            "active_profile_id": "exness_demo_primary",
+            "active_profile_id": "demo-a",
             "profiles": [{
-                "id": "exness_demo_primary",
-                "mt5_login": 486499678,
-                "mt5_server": "Exness-MT5Trial10",
+                "id": "demo-a",
+                "category": "PERSONAL_DEMO",
+                "mt5_login": 12345,
+                "mt5_server": "Broker-Demo",
             }],
         }),
     }]
-    ok_res = evaluate_account_verification(controls, 486499678, "Exness-MT5Trial10")
-    assert ok_res["verified"] is True
+    def verify(login, server):
+        return verify_demo_account(controls, login, server, 0, "demo-a", 12345, "Broker-Demo")
 
-    bad_login = evaluate_account_verification(controls, 999999999, "Exness-MT5Trial10")
-    assert bad_login["verified"] is False
-
-    bad_server = evaluate_account_verification(controls, 486499678, "OtherBroker-Live")
-    assert bad_server["verified"] is False
+    assert verify(12345, "Broker-Demo")["verified"] is True
+    assert verify(99999, "Broker-Demo")["verified"] is False
+    assert verify(12345, "OtherBroker-Live")["verified"] is False
 
 
 def test_demo_safety_gate_in_mql5():

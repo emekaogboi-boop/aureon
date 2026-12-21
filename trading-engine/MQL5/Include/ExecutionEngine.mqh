@@ -26,12 +26,14 @@ public:
 
    bool Buy(string symbol, double volume, double price, double sl, double tp, string comment = "Aureon BUY")
    {
-      return m_trade.Buy(volume, symbol, price, sl, tp, comment);
+      bool submitted=m_trade.Buy(volume, symbol, price, sl, tp, comment);
+      return submitted && m_trade.ResultRetcode()==TRADE_RETCODE_DONE && m_trade.ResultDeal()>0;
    }
 
    bool Sell(string symbol, double volume, double price, double sl, double tp, string comment = "Aureon SELL")
    {
-      return m_trade.Sell(volume, symbol, price, sl, tp, comment);
+      bool submitted=m_trade.Sell(volume, symbol, price, sl, tp, comment);
+      return submitted && m_trade.ResultRetcode()==TRADE_RETCODE_DONE && m_trade.ResultDeal()>0;
    }
 
    int CloseAllForSymbol(string symbol, int maxRetries = 3)
@@ -43,15 +45,9 @@ public:
          if(pSym != symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != m_magicNumber)
             continue;
          ulong ticket = (ulong)PositionGetInteger(POSITION_TICKET);
-         for(int attempt = 0; attempt < maxRetries; attempt++)
-         {
-            if(m_trade.PositionClose(ticket, m_deviation))
-            {
-               closed++;
-               break;
-            }
-            Sleep(100);
-         }
+         if(m_trade.PositionClose(ticket, m_deviation) &&
+            m_trade.ResultRetcode()==TRADE_RETCODE_DONE && !PositionSelectByTicket(ticket))
+            closed++;
       }
       return closed;
    }
@@ -66,15 +62,9 @@ public:
             continue;
          if(OrderGetString(ORDER_SYMBOL) != symbol || (ulong)OrderGetInteger(ORDER_MAGIC) != m_magicNumber)
             continue;
-         for(int attempt = 0; attempt < maxRetries; attempt++)
-         {
-            if(m_trade.OrderDelete(ticket))
-            {
-               cancelled++;
-               break;
-            }
-            Sleep(100);
-         }
+         if(m_trade.OrderDelete(ticket) &&
+            m_trade.ResultRetcode()==TRADE_RETCODE_DONE && !OrderSelect(ticket))
+            cancelled++;
       }
       return cancelled;
    }

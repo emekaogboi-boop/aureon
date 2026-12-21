@@ -11,6 +11,7 @@
 #include "..\Include\RiskManager.mqh"
 #include "..\Include\ExecutionEngine.mqh"
 #include "..\Include\SafetyController.mqh"
+#include "..\Include\DemoGate.mqh"
 #include "..\Include\BreakRetest.mqh"
 #include "..\Include\BreakerBlock.mqh"
 #include "..\Include\NewsGuard.mqh"
@@ -22,12 +23,17 @@ input string   InpExecutionMode       = "DEMO";
 input bool     InpAllowLiveTrading    = false;
 enum ENUM_ACCOUNT_PROFILE
 {
-   PROFILE_PERSONAL_LIVE = 0, // Cash Live / Demo (1.00% risk, 10.0% daily loss, no max DD cap)
+   PROFILE_PERSONAL_LIVE = 0, // Legacy enum value; only personal demo is permitted in this build
    PROFILE_PROP_FIRM     = 1  // Prop Firm (0.10% risk, 1.5% daily loss, 5.0% max DD cap)
 };
 
 input ENUM_ACCOUNT_PROFILE InpAccountProfile = PROFILE_PERSONAL_LIVE;
 input string   InpConfirmLivePhrase  = "";
+input group "=== Isolated Personal Demo Binding ==="
+input bool     InpDemoOrdersEnabled  = false;
+input long     InpExpectedAccountLogin = 0;
+input string   InpExpectedAccountServer = "";
+input string   InpExpectedProfileId = "";
 input bool     InpEnableStrat01      = true;
 input bool     InpEnableStrat02      = true;
 input bool     InpEnableStrat03      = true;
@@ -61,7 +67,8 @@ CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CNewsGuard
 int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0, g_beTriggerStrat02=0.0, g_beTriggerStrat03=0.0;
 bool g_beMovedStrat02=false, g_beMovedStrat03=false; int g_currentDay=-1;
-bool g_bridgeAlgoEnabled=true, g_bridgeS1=true, g_bridgeS2=true, g_bridgeS3=true;
+bool g_bridgeAlgoEnabled=false, g_bridgeS1=false, g_bridgeS2=false, g_bridgeS3=false;
+bool g_bridgeNewsBlocked=true, g_bridgeNewsFlatten=false;
 string g_activeSymbol="";
 
 double GetActiveRiskPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpRiskPropFirmPct : InpRiskPersonalPct; }
@@ -69,18 +76,31 @@ double GetActiveDailyLossPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ?
 
 void RefreshBridgeGateState()
 {
-   int h=FileOpen("aureon_gate_state.json",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE);
-   if(h==INVALID_HANDLE) return;
-   string raw=""; while(!FileIsEnding(h)) raw+=FileReadString(h);
-   FileClose(h);
-   if(StringFind(raw,"\"algo_enabled\":false")>=0) g_bridgeAlgoEnabled=false;
-   else if(StringFind(raw,"\"algo_enabled\":true")>=0) g_bridgeAlgoEnabled=true;
-   if(StringFind(raw,"\"strat_01_enabled\":false")>=0) g_bridgeS1=false;
-   else if(StringFind(raw,"\"strat_01_enabled\":true")>=0) g_bridgeS1=true;
-   if(StringFind(raw,"\"strat_02_enabled\":false")>=0) g_bridgeS2=false;
-   else if(StringFind(raw,"\"strat_02_enabled\":true")>=0) g_bridgeS2=true;
-   if(StringFind(raw,"\"strat_03_enabled\":false")>=0) g_bridgeS3=false;
-   else if(StringFind(raw,"\"strat_03_enabled\":true")>=0) g_bridgeS3=true;
+   g_bridgeAlgoEnabled=false; g_bridgeS1=false; g_bridgeS2=false; g_bridgeS3=false;
+   g_bridgeNewsBlocked=true; g_bridgeNewsFlatten=false;
+   if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   ReadDemoGate(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,
+                g_bridgeAlgoEnabled,g_bridgeS1,g_bridgeS2,g_bridgeS3,g_bridgeNewsBlocked,g_bridgeNewsFlatten);
+   if(!g_safetyController.CanExecuteOrder())
+   {
+      g_bridgeAlgoEnabled=false; g_bridgeS1=false; g_bridgeS2=false; g_bridgeS3=false;
+   }
+}
+
+// Check again directly before every new order, not just at initialization.
+bool CanSubmitStrategy(int strategy)
+{
+   RefreshBridgeGateState();
+   if(!g_bridgeAlgoEnabled || g_bridgeNewsBlocked || !g_safetyController.CanExecuteOrder()) return false;
+   if(!InpEnableNewsGuard || g_newsGuard==NULL || g_newsGuard.IsEntryBlocked(TimeTradeServer())) return false;
+   MqlTick tick;
+   if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<=0) return false;
+   long age=(long)TimeTradeServer()-(long)tick.time;
+   if(age<0 || age>InpMaxTickAgeSec) return false;
+   if(strategy==1) return InpEnableStrat01 && g_bridgeS1;
+   if(strategy==2) return InpEnableStrat02 && g_bridgeS2;
+   if(strategy==3) return InpEnableStrat03 && g_bridgeS3;
+   return false;
 }
 
 double GetGlobalOpenRiskPct(string sym, double equity)
@@ -135,9 +155,10 @@ void ManageBreakEven(string sym, double bid, double ask)
       if(moved || beTrig<=0.0) continue;
       ulong ticket=(ulong)PositionGetInteger(POSITION_TICKET); long pType=PositionGetInteger(POSITION_TYPE);
       double openP=NormalizeDouble(PositionGetDouble(POSITION_PRICE_OPEN),_Digits), sl=PositionGetDouble(POSITION_SL), tp=PositionGetDouble(POSITION_TP);
+      if(!g_safetyController.CanExecuteOrder()) return;
       bool ok=(pType==POSITION_TYPE_BUY && bid>=beTrig && sl<openP) ? g_posModTrade.PositionModify(ticket,openP,tp)
             : (pType==POSITION_TYPE_SELL && ask<=beTrig && (sl>openP || sl==0.0)) ? g_posModTrade.PositionModify(ticket,openP,tp) : false;
-      if(ok) { if(idx==2) g_beMovedStrat02=true; if(idx==3) g_beMovedStrat03=true; }
+      if(ok && g_posModTrade.ResultRetcode()==TRADE_RETCODE_DONE) { if(idx==2) g_beMovedStrat02=true; if(idx==3) g_beMovedStrat03=true; }
    }
 }
 
@@ -179,12 +200,14 @@ int OnInit()
    double activeMaxSp23=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoS23 : maxSp23; g_marketStructure=new CMarketStructure(InpSwingLeft,InpSwingRight,InpDisplacementMult);
    g_fvgDetector=new CFVGDetector(0.30); g_fvgManager=new CFVGManager(InpMaxSpreadPoints,1,InpMaxTradesPerDay,InpConsecutiveLoss,InpTargetRR);
    g_riskStrat01=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat02=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp); g_riskStrat03=new CRiskManager(g_activeSymbol,r,dl,dd,maxSp);
-   g_executionEngine=new CExecutionEngine(InpMagicNumber,20); g_safetyController=new CSafetyController(InpExecutionMode,InpAllowLiveTrading,InpConfirmLivePhrase);
+   g_executionEngine=new CExecutionEngine(InpMagicNumber,20); g_safetyController=new CSafetyController(InpExecutionMode,InpAccountProfile==PROFILE_PERSONAL_LIVE,InpDemoOrdersEnabled && !InpAllowLiveTrading,InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId);
    g_breakRetest=new CBreakRetest(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30); g_breakerBlock=new CBreakerBlock(g_activeSymbol,r,InpTargetRR,activeMaxSp23,2,30);
    g_newsGuard=new CNewsGuard(InpNewsPreMinutes,InpNewsPostMinutes,g_activeSymbol);
    g_setupRadar=new CSetupRadar(g_activeSymbol);
    g_posModTrade.SetExpertMagicNumber(InpMagicNumber);
-   if(!g_safetyController.CanExecuteOrder()) return INIT_FAILED;
+   if(!g_safetyController.CanExecuteOrder()) Print("Aureon demo safety lock: order actions disabled.");
+   RefreshBridgeGateState();
+   EventSetTimer(1);
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
    g_autopsyFileHandle=FileOpen("aureon_autopsy.jsonl",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    datetime initUtc=g_marketData.GetCurrentUTCTime();
@@ -199,12 +222,13 @@ int OnInit()
    }
    if(g_breakRetest!=NULL) g_breakRetest.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
    if(g_breakerBlock!=NULL) g_breakerBlock.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
-   PublishRadarSnapshot(initUtc,initBias,g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),true,initFvg,initFvgDir,initLow,initHigh);
+   PublishRadarSnapshot(initUtc,initBias,g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),!g_bridgeNewsBlocked,initFvg,initFvgDir,initLow,initHigh);
    return INIT_SUCCEEDED;
 }
 
 void OnDeinit(const int reason)
 {
+   EventKillTimer();
    if(g_autopsyFileHandle!=INVALID_HANDLE) FileClose(g_autopsyFileHandle);
    delete g_marketData; delete g_marketStructure; delete g_fvgDetector; delete g_fvgManager;
    delete g_riskStrat01; delete g_riskStrat02; delete g_riskStrat03;
@@ -218,7 +242,10 @@ void OnTick()
    if(!SymbolInfoTick(g_activeSymbol,latestTick) || latestTick.bid<=0.0 || latestTick.ask<=0.0) return;
    if((TimeCurrent()-latestTick.time)>InpMaxTickAgeSec) return;
    datetime srvNow=TimeTradeServer();
-   if(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.ShouldFlattenOpen(srvNow))
+   RefreshBridgeGateState();
+   bool canManage=g_safetyController.CanExecuteOrder();
+   if(canManage && InpEnableNewsGuard && g_newsGuard!=NULL &&
+      (g_bridgeNewsFlatten || g_newsGuard.ShouldFlattenOpen(srvNow)))
    {
       int closedCnt=g_executionEngine.CloseAllForSymbol(g_activeSymbol,3);
       int cancelCnt=g_executionEngine.CancelPendingForSymbol(g_activeSymbol,3);
@@ -226,7 +253,7 @@ void OnTick()
       if(cancelCnt>0) LogAutopsy(g_marketData.GetCurrentUTCTime(),"PORTFOLIO_ALL","CANCELLED_BEFORE_HIGH_IMPACT_NEWS",g_marketData.GetSpreadPoints(),"NEUTRAL");
       return;
    }
-   ManageBreakEven(g_activeSymbol,latestTick.bid,latestTick.ask);
+   if(canManage) ManageBreakEven(g_activeSymbol,latestTick.bid,latestTick.ask);
    datetime barTime=iTime(g_activeSymbol,PERIOD_M5,1);
    if(barTime==g_lastEvaluatedBarTime) return;
    g_lastEvaluatedBarTime=barTime;
@@ -234,8 +261,7 @@ void OnTick()
    RefreshBridgeGateState();
    datetime utcNow=g_marketData.GetCurrentUTCTime(); MqlDateTime mdt; TimeToStruct(utcNow,mdt);
    int spreadPts=g_marketData.GetSpreadPoints();
-   if(!g_bridgeAlgoEnabled) { LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,"NEUTRAL"); return; }
-   bool newsOk=!(InpEnableNewsGuard && g_newsGuard!=NULL && g_newsGuard.IsEntryBlocked(srvNow));
+   bool newsOk=InpEnableNewsGuard && !g_bridgeNewsBlocked && g_newsGuard!=NULL && !g_newsGuard.IsEntryBlocked(srvNow);
    bool sessionOk=g_marketData.IsWithinSession(utcNow);
    bool spreadOk=g_riskStrat01.ValidateSpread(spreadPts);
    MqlRates m15[], m5[]; ArraySetAsSeries(m15,true); ArraySetAsSeries(m5,true);
@@ -248,6 +274,7 @@ void OnTick()
    double fvgLow=fvgPresent ? bFvg[0].bottom : 0.0;
    double fvgHigh=fvgPresent ? bFvg[0].top : 0.0;
 
+   if(!g_bridgeAlgoEnabled) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,bias); return; }
    if(!newsOk) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,bias); return; }
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
@@ -267,8 +294,11 @@ void OnTick()
          if(g_fvgManager.EvaluateExecutionGate(bFvg[i],latestTick.ask,latestTick.bid,spreadPts,bias,utcNow,entry,sl,tp))
          {
             double lots=g_riskStrat01.CalculateLotSize(equity,entry,sl);
+            if(!CanSubmitStrategy(1)) return;
             bool ok=(bFvg[i].direction=="BULLISH") ? g_executionEngine.Buy(g_activeSymbol,lots,latestTick.ask,sl,tp,"STRAT_01_FVG") : g_executionEngine.Sell(g_activeSymbol,lots,latestTick.bid,sl,tp,"STRAT_01_FVG");
-            if(ok) { LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_filled",spreadPts,bias); break; }
+            if(ok) LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_filled",spreadPts,bias);
+            else { LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_not_confirmed",spreadPts,bias); return; }
+            break;
          }
       }
    }
@@ -278,8 +308,10 @@ void OnTick()
       if(s2.valid)
       {
          double lots=g_riskStrat02.CalculateLotSize(equity,s2.entryPrice,s2.stopLoss);
+         if(!CanSubmitStrategy(2)) return;
          bool ok=(s2.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR") : g_executionEngine.Sell(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR");
          if(ok) { g_beTriggerStrat02=s2.beTriggerPrice; g_beMovedStrat02=false; LogAutopsy(utcNow,"STRAT_02_BREAK_RETEST","entry_filled",spreadPts,bias); }
+         else { LogAutopsy(utcNow,"STRAT_02_BREAK_RETEST","entry_not_confirmed",spreadPts,bias); return; }
       }
    }
    if(InpEnableStrat03 && g_bridgeS3 && !HasStrategyExposure(g_activeSymbol,"STRAT_03_BB"))
@@ -288,11 +320,13 @@ void OnTick()
       if(s3.valid)
       {
          double lots=g_riskStrat03.CalculateLotSize(equity,s3.entryPrice,s3.stopLoss);
+         if(!CanSubmitStrategy(3)) return;
          bool ok=(s3.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB") : g_executionEngine.Sell(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB");
          if(ok) { g_beTriggerStrat03=s3.beTriggerPrice; g_beMovedStrat03=false; LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_filled",spreadPts,bias); }
+         else { LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_not_confirmed",spreadPts,bias); return; }
       }
    }
    PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh);
    LogAutopsy(utcNow,"PORTFOLIO_ALL","tick_evaluated",spreadPts,bias);
 }
-void OnTimer() {}
+void OnTimer() { RefreshBridgeGateState(); }

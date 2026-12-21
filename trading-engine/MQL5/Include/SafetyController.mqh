@@ -1,71 +1,35 @@
-//+------------------------------------------------------------------+
-//|                                             SafetyController.mqh |
-//|                        Aureon Phase 5 - MetaTrader 5 Expert Advisor|
-//|                               Two-Key Live Gate & Execution Mode |
-//+------------------------------------------------------------------+
 #property copyright "Aureon"
-#property link      "https://github.com/aureon/aureon"
 #property strict
 
+// Development release: no LIVE, PROP, contest or unbound account actions.
 class CSafetyController
 {
 private:
-   string   m_executionMode;
-   bool     m_allowLiveTrading;
-   string   m_confirmLivePhrase;
+   string m_mode;
+   bool m_personalDemo, m_localArm;
+   long m_login;
+   string m_server, m_profile;
 
 public:
-   CSafetyController(string executionMode, bool allowLiveTrading, string confirmLivePhrase)
+   CSafetyController(string mode, bool personalDemo, bool localArm, long login, string server, string profile)
    {
-      m_executionMode = executionMode;
-      m_allowLiveTrading = allowLiveTrading;
-      m_confirmLivePhrase = confirmLivePhrase;
+      m_mode=mode; m_personalDemo=personalDemo; m_localArm=localArm;
+      m_login=login; m_server=server; m_profile=profile;
    }
 
-   bool VerifyLiveGate()
+   bool IsBoundDemo()
    {
-      if(m_executionMode != "LIVE")
-      {
-         return true; // Non-live modes (DEMO, BACKTEST) do not require live gate
-      }
-
-      // Enforce strict Two-Key Gate
-      bool key1 = m_allowLiveTrading;
-      bool key2 = (m_confirmLivePhrase == "I_ACCEPT_LIVE_RISK");
-
-      if(!key1 || !key2)
-      {
-         Print("CRITICAL: LIVE trading requested but Two-Key Safety Gate failed! (allow_live_trading=", key1, ", confirm_phrase=", m_confirmLivePhrase, ")");
-         return false;
-      }
-
-      // Verify MT5 account trade mode is actually live (ACCOUNT_TRADE_MODE_REAL).
-      // Note: DEMO and prop firm evaluation accounts run on ACCOUNT_TRADE_MODE_DEMO or ACCOUNT_TRADE_MODE_CONTEST,
-      // which are fully permitted under DEMO execution mode. Under LIVE mode, real live funds are required.
-      ENUM_ACCOUNT_TRADE_MODE tradeMode = (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
-      if(tradeMode != ACCOUNT_TRADE_MODE_REAL)
-      {
-         Print("CRITICAL: LIVE execution mode configured, but MT5 account is DEMO or CONTEST!");
-         return false;
-      }
-
-      return true;
+      return m_mode=="DEMO" && m_personalDemo && m_login>0 && m_server!="" && m_profile!=""
+         && AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO
+         && AccountInfoInteger(ACCOUNT_LOGIN)==m_login
+         && AccountInfoString(ACCOUNT_SERVER)==m_server
+         && TerminalInfoInteger(TERMINAL_CONNECTED) && !MQLInfoInteger(MQL_TESTER);
    }
 
    bool CanExecuteOrder()
    {
-      // Support DEMO (standard demo and prop firm evaluation accounts on ACCOUNT_TRADE_MODE_DEMO / CONTEST)
-      // and LIVE mode (requires Two-Key Gate and ACCOUNT_TRADE_MODE_REAL).
-      if(m_executionMode == "DEMO")
-      {
-         ENUM_ACCOUNT_TRADE_MODE tradeMode = (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
-         // DEMO mode supports both DEMO, CONTEST, and REAL (prop firm accounts often operate on demo/contest or real server connections)
-         return true;
-      }
-      else if(m_executionMode == "LIVE")
-      {
-         return VerifyLiveGate();
-      }
-      return true; // BACKTEST or others
+      return m_localArm && IsBoundDemo() && AccountInfoInteger(ACCOUNT_TRADE_ALLOWED)
+         && AccountInfoInteger(ACCOUNT_TRADE_EXPERT) && TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)
+         && MQLInfoInteger(MQL_TRADE_ALLOWED);
    }
 };
