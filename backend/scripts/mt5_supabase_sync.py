@@ -317,24 +317,35 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         supabase_request("POST", "trades?on_conflict=ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
 
     deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
+    in_by_pos = {int(x.position_id): x for x in deals if int(getattr(x, "entry", -1)) == mt5.DEAL_ENTRY_IN}
+    risk_pct_cfg = float(((acct_check or {}).get("active_profile") or {}).get("risk_pct", 0.10 if "prop" in PROFILE_ID.lower() else 1.0) or 1.0)
+    risk_usd_est = max(1.0, equity * (risk_pct_cfg / 100.0))
     for d in deals:
         if int(d.magic) != MAGIC_NUMBER or int(d.entry) != mt5.DEAL_ENTRY_OUT:
             continue
+        in_deal = in_by_pos.get(int(d.position_id))
+        open_px = round(float(in_deal.price), 5) if in_deal is not None else round(float(d.price), 5)
+        close_px = round(float(d.price), 5)
+        deal_sym = str(getattr(d, "symbol", "") or (getattr(in_deal, "symbol", "") if in_deal is not None else "") or SYMBOL)
+        net_pnl = round(float(d.profit) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "commission", 0.0)), 2)
         closed_row = {
             "ticket": int(d.position_id),
-            "strategy_id": f"{strategy_from_comment(d.comment)}@{account_login}",
-            "symbol": SYMBOL,
+            "strategy_id": f"{strategy_from_comment(in_deal.comment if in_deal is not None and in_deal.comment else d.comment)}@{account_login}",
+            "symbol": deal_sym,
             "execution_mode": "DEMO",
             "direction": "SHORT" if int(d.type) == mt5.DEAL_TYPE_BUY else "LONG",
             "lots": round(float(d.volume), 2),
-            "entry_price": round(float(d.price), 5),
+            "entry_price": open_px,
             "stop_loss": 0.0,
             "take_profit": 0.0,
-            "exit_price": round(float(d.price), 5),
-            "pnl": round(float(d.profit), 2),
+            "exit_price": close_px,
+            "pnl": net_pnl,
+            "pnl_r": round(net_pnl / risk_usd_est, 2),
             "status": "CLOSED",
             "closed_at_utc": datetime.fromtimestamp(int(d.time), tz=timezone.utc).isoformat(),
         }
+        if in_deal is not None:
+            closed_row["opened_at_utc"] = datetime.fromtimestamp(int(in_deal.time), tz=timezone.utc).isoformat()
         supabase_request("POST", "trades?on_conflict=ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
 
     if day_start_equity <= 0.0:
