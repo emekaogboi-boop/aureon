@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { BotStatusRow, GateState, StrategyControlRow, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
@@ -26,7 +26,7 @@ export default function HomeLiveRadarPage() {
     { id: "exness_demo_primary", label: "Exness Demo", mt5_login: 486499678 },
     { id: "prop_eval_100k", label: "Prop", mt5_login: 0 },
   ]);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>("exness_demo_primary");
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(() => (typeof window !== "undefined" ? window.localStorage.getItem("aureon_selected_profile_id") || "exness_demo_primary" : "exness_demo_primary"));
 
   useEffect(() => {
     fetch("/api/account-profiles", { cache: "no-store" })
@@ -136,7 +136,7 @@ export default function HomeLiveRadarPage() {
               <button
                 key={prof.id}
                 type="button"
-                onClick={() => { setLoading(true); setSelectedProfileId(prof.id); }}
+                onClick={() => { setLoading(true); setSelectedProfileId(prof.id); if (typeof window !== "undefined") window.localStorage.setItem("aureon_selected_profile_id", prof.id); }}
                 className={"w-full sm:w-auto justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 truncate " + (active ? "bg-[#0B1F3A] text-white border-[#0B1F3A] shadow-sm" : "bg-white text-[#64748B] border-slate-200 hover:border-slate-300")}
               >
                 <span className={"w-1.5 h-1.5 rounded-full " + (active ? "bg-[#16A34A]" : "bg-slate-300")} />
