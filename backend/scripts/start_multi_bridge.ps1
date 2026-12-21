@@ -4,8 +4,8 @@ $PyExe = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 $BridgeScript = Join-Path $RepoRoot "backend\scripts\mt5_supabase_sync.py"
 
 $Terminals = @(
-    @{ ProfileId = "exness_demo_primary"; ExePath = "C:\Program Files\MetaTrader 5\terminal64.exe"; Symbols = "XAUUSDm,BTCUSDm,EURUSDm,USTECm" },
-    @{ ProfileId = "prop_eval_100k"; ExePath = "C:\Program Files\MetaTrader 5 Prop\terminal64.exe"; Symbols = "XAUUSD,BTCUSD,EURUSD,US100" }
+    @{ ProfileId = "exness_demo_primary"; ExePath = "C:\Program Files\MetaTrader 5 Prop\terminal64.exe"; Symbols = "XAUUSDm,BTCUSDm,EURUSDm,USTECm" },
+    @{ ProfileId = "prop_eval_100k"; ExePath = "C:\Program Files\MetaTrader 5\terminal64.exe"; Symbols = "XAUUSD,BTCUSD,EURUSD,US100" }
 )
 
 foreach ($t in $Terminals) {
