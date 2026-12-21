@@ -79,20 +79,12 @@ def test_demo_and_live_execution_modes():
     assert patch_resp.status_code == 200
     assert patch_resp.json()["config"]["execution_mode"] == "DEMO"
 
-    # Test LIVE mode with valid Two-Key Gate
+    # Development builds may not opt into LIVE execution, even with a legacy confirmation.
     os.environ["AUREON_CONFIRM_LIVE"] = "I_ACCEPT_LIVE_RISK"
     try:
         live_resp = client.patch("/api/config", json={"execution_mode": "LIVE", "allow_live_trading": True})
-        assert live_resp.status_code == 200
-        assert live_resp.json()["config"]["execution_mode"] == "LIVE"
-        assert live_resp.json()["config"]["allow_live_trading"] is True
-
-        # Verify health endpoint reports UNLOCKED two-key gate
-        health_resp = client.get("/api/health")
-        assert health_resp.status_code == 200
-        assert health_resp.json()["two_key_live_gate"] == "UNLOCKED"
+        assert live_resp.status_code == 403
+        assert client.patch("/api/config", json={"allow_live_trading": True}).status_code == 403
+        assert client.get("/api/config").json()["execution_mode"] == "DEMO"
     finally:
         os.environ.pop("AUREON_CONFIRM_LIVE", None)
-        # Reset back to default DEMO/BACKTEST config
-        client.patch("/api/config", json={"execution_mode": "DEMO", "allow_live_trading": False})
-

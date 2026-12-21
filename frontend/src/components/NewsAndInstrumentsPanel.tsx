@@ -1,5 +1,6 @@
 "use client";
 
+import { profileQuery, secureFetch } from "@/src/lib/supabase";
 import { useEffect, useState } from "react";
 import { TradeJournalRow } from "@/src/lib/supabase";
 import { CalendarClock, Layers, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -59,12 +60,10 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
     let active = true;
     async function loadNews() {
       try {
-        const res = await fetch("/api/news-state", { cache: "no-store" });
-        if (res.ok && active) {
-          setNews(await res.json());
-        }
+        const data = await secureFetch("/api/news-state" + profileQuery());
+        if (active) setNews(data);
       } catch {
-        // retain last known state
+        if (active) setNews(null);
       }
     }
     loadNews();
@@ -80,7 +79,7 @@ export default function NewsAndInstrumentsPanel({ trades = [] }: { trades?: Trad
   const openBySymbol = (sym: string) =>
     trades.filter((t) => t.status === "OPEN" && t.symbol.toUpperCase().startsWith(sym)).length;
 
-  const entryBlocked = news ? news.entry_blocked : false;
+  const entryBlocked = !news || news.entry_blocked !== false;
   const lockBadge = entryBlocked
     ? "bg-[#DC2626] text-white"
     : "bg-[#16A34A] text-white";

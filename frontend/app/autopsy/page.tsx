@@ -7,6 +7,7 @@ import { Download, Search, CheckCircle2, XCircle, AlertOctagon } from "lucide-re
 export default function AutopsyPage() {
   const [items, setItems] = useState<AutopsyItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [filterAction, setFilterAction] = useState<string>("ALL");
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [showHeartbeats, setShowHeartbeats] = useState<boolean>(false);
@@ -18,7 +19,7 @@ export default function AutopsyPage() {
         const data = await fetchAutopsy();
         setItems(data);
       } catch (err) {
-        console.error(err);
+        setItems([]); setError(err instanceof Error ? err.message : "Autopsy unavailable");
       } finally {
         setLoading(false);
       }
@@ -102,6 +103,7 @@ export default function AutopsyPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A]">
+      {error && <p role="alert" className="text-red-700 p-3 text-sm">{error}</p>}
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Header & Export Actions */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

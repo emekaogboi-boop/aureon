@@ -1,0 +1,248 @@
+// Server-route-only helpers. Never import this module from a client component.
+// No service-role key is used by the web application.
+const cookieName = "__Host-aureon-session";
+const profilePattern = /^[A-Za-z0-9_-]{1,64}$/;
+const strategies = new Set(["STRAT_01_LIQUIDITY_CHOCH_FVG", "STRAT_02_BREAK_RETEST", "STRAT_03_BREAKER_BLOCK"]);
+const publicAccountFields = "id,owner_id,label,category,mt5_login,mt5_server,risk_basis,risk_pct,daily_loss_pct,max_dd_pct,dd_mode,entry_release_enabled";
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+export function json(data, status = 200, headers = {}) {
+  return Response.json(data, { status, headers: { "Cache-Control": "private, no-store", "Vary": "Cookie", ...headers } });
+}
+export async function handle(fn) {
+  try { return await fn(); }
+  catch (e) {
+    return e instanceof ApiError ? json({ error: e.message }, e.status) : json({ error: "Service unavailable" }, 503);
+  }
+}
+function config() {
+  const url = process.env.AUREON_SECURE_SUPABASE_URL;
+  const key = process.env.AUREON_SECURE_SUPABASE_ANON_KEY;
+  if (!url || !key || !/^https:\/\/[a-z0-9.-]+\/?$/i.test(url)) throw new ApiError(503, "Secure Supabase configuration is not available");
+  // Prevent misconfigured legacy service role JWTs or secret keys being used as web API keys.
+  try {
+    if (key.startsWith("sb_secret_")) throw new Error();
+    if (key.includes(".")) {
+      const payload = JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString());
+      if (payload.role !== "anon") throw new Error();
+    } else if (!key.startsWith("sb_publishable_")) throw new Error();
+  } catch { throw new ApiError(503, "Secure Supabase public key is invalid"); }
+  return { url: url.replace(/\/$/, ""), key };
+}
+export function sameOrigin(req) {
+  const origin = req.headers.get("origin");
+  if (origin !== new URL(req.url).origin) throw new ApiError(403, "Cross-origin request rejected");
+}
+export async function body(req) {
+  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new ApiError(415, "JSON required");
+  const text = await req.text();
+  if (text.length > 4096) throw new ApiError(413, "Request too large");
+  try {
+    const input = JSON.parse(text);
+    if (!input || Array.isArray(input) || typeof input !== "object") throw new Error();
+    return input;
+  } catch { throw new ApiError(400, "Invalid request"); }
+}
+function cookieToken(req) {
+  const matches = (req.headers.get("cookie") || "").split(";").map(p => p.trim()).filter(p => p.startsWith(cookieName + "="));
+  if (matches.length !== 1) throw new ApiError(401, "Sign in required");
+  const token = matches[0].slice(cookieName.length + 1);
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) || token.length > 3800) throw new ApiError(401, "Sign in required");
+  return token;
+}
+function sessionCookie(token, seconds) {
+  return cookieName + "=" + token + "; Path=/; Max-Age=" + seconds + "; HttpOnly; Secure; SameSite=Strict";
+}
+async function sb(path, token, options = {}) {
+  const { url, key } = config();
+  const response = await fetch(url + path, {
+    ...options, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: { apikey: key, ...(token ? { Authorization: "Bearer " + token } : {}),
+      "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+  if (!response.ok) {
+    if (response.status === 401) throw new ApiError(401, "Sign in required");
+    if (response.status === 403) throw new ApiError(403, "Permission denied or execution locked");
+    if (response.status === 429) throw new ApiError(429, "Too many requests; try again later");
+    throw new ApiError(503, "Secure data service unavailable");
+  }
+  return response.status === 204 ? null : response.json();
+}
+async function db(token, table, query, options = {}) {
+  const result = await sb("/rest/v1/" + table + "?" + new URLSearchParams(query), token, options);
+  if (!Array.isArray(result)) throw new ApiError(503, "Invalid data response");
+  return result;
+}
+async function user(token) {
+  const result = await sb("/auth/v1/user", token);
+  if (!result || typeof result.id !== "string" || result.is_anonymous === true) throw new ApiError(401, "Sign in required");
+  return result;
+}
+async function session(req) {
+  config();
+  const token = cookieToken(req);
+  return { token, user: await user(token) };
+}
+async function accounts(ctx) {
+  const rows = await db(ctx.token, "aureon_accounts", { select: publicAccountFields, owner_id: "eq." + ctx.user.id, order: "id.asc" });
+  if (rows.some(row => row.owner_id !== ctx.user.id || !profilePattern.test(row.id))) throw new ApiError(503, "Invalid account response");
+  return rows.map(({ owner_id: _owner, ...row }) => row);
+}
+function profileID(value) {
+  if (typeof value !== "string" || !profilePattern.test(value)) throw new ApiError(400, "Select an account");
+  return value;
+}
+async function requireProfile(ctx, rawID) {
+  const id = profileID(rawID);
+  const rows = await accounts(ctx);
+  const profile = rows.find(row => row.id === id);
+  if (!profile) throw new ApiError(404, "Account not found");
+  return profile;
+}
+async function scoped(ctx, profile, table, query = {}, options = {}) {
+  const rows = await db(ctx.token, table, { ...query, profile_id: "eq." + profile.id }, options);
+  // A second boundary even if the database is configured incorrectly.
+  if (rows.some(row => row.profile_id !== profile.id)) throw new ApiError(503, "Invalid account response");
+  return rows;
+}
+function queryProfile(req) { return new URL(req.url).searchParams.get("profile_id"); }
+function fresh(value, maxSeconds = 45) {
+  const age = (Date.now() - Date.parse(value)) / 1000;
+  return Number.isFinite(age) && age >= -2 && age <= maxSeconds;
+}
+async function state(ctx, profile, kind) {
+  const rows = await scoped(ctx, profile, "aureon_profile_state", { kind: "eq." + kind, select: "profile_id,kind,payload,updated_at_utc" });
+  if (rows.length !== 1 || rows[0].kind !== kind || !fresh(rows[0].updated_at_utc)) return null;
+  return rows[0];
+}
+
+export function sessionGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    return json({ authenticated: true, profiles: await accounts(ctx) });
+  });
+}
+export function sessionPOST(req) {
+  return handle(async () => {
+    sameOrigin(req);
+    config();
+    const input = await body(req);
+    if (typeof input.email !== "string" || input.email.length > 254 || typeof input.password !== "string" || input.password.length > 1024 || !input.password) throw new ApiError(400, "Email and password required");
+    let data;
+    try {
+      data = await sb("/auth/v1/token?grant_type=password", null, {
+        method: "POST", body: JSON.stringify({ email: input.email.trim(), password: input.password }),
+      });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) throw e;
+      throw new ApiError(401, "Sign in failed");
+    }
+    const token = data?.access_token;
+    if (typeof token !== "string" || token.length > 3800 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new ApiError(401, "Sign in failed");
+    const expires = Math.min(3600, Math.floor(Number(data.expires_in)));
+    if (!Number.isFinite(expires) || expires <= 0) throw new ApiError(401, "Sign in failed");
+    const ctx = { token, user: await user(token) };
+    const profiles = await accounts(ctx);
+    if (!profiles.length) throw new ApiError(403, "No account has been assigned to this user");
+    return json({ authenticated: true, profiles }, 200, { "Set-Cookie": sessionCookie(token, expires) });
+  });
+}
+export function sessionDELETE(req) {
+  return handle(async () => {
+    sameOrigin(req);
+    return json({ authenticated: false }, 200, { "Set-Cookie": sessionCookie("", 0) });
+  });
+}
+export function profilesGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profiles = await accounts(ctx);
+    const id = queryProfile(req);
+    const active = id ? await requireProfile(ctx, id) : profiles[0];
+    const verify = active ? await state(ctx, active, "VERIFICATION") : null;
+    return json({ profiles, active_profile_id: active?.id ?? null, verify: verify?.payload ?? null });
+  });
+}
+export function profilesPOST(req) {
+  return handle(async () => {
+    sameOrigin(req);
+    await session(req);
+    throw new ApiError(403, "Identity is administrator-managed; changing the viewed account never changes an MT5 binding");
+  });
+}
+export function telemetryGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profile = await requireProfile(ctx, queryProfile(req));
+    const [statuses, controls, trades, commands] = await Promise.all([
+      scoped(ctx, profile, "bot_status", { select: "*" }),
+      scoped(ctx, profile, "aureon_strategy_controls", { select: "*", order: "strategy_id.asc" }),
+      scoped(ctx, profile, "trades", { select: "*", order: "opened_at_utc.desc", limit: "25" }),
+      scoped(ctx, profile, "aureon_account_commands", { select: "profile_id,algo_enabled" }),
+    ]);
+    if (statuses.length > 1 || commands.length !== 1) throw new ApiError(503, "Account state is incomplete");
+    const status = statuses[0] ?? null;
+    if (status && (String(status.account_login) !== String(profile.mt5_login) || status.execution_mode !== "DEMO")) throw new ApiError(503, "Unverified telemetry identity");
+    const requested = commands[0].algo_enabled === true;
+    return json({ account: profile, status: status ? {
+      ...status, algo_enabled: requested, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
+        !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
+    } : null, controls, trades, source: "supabase", master_requested: requested });
+  });
+}
+export function commandPATCH(req) {
+  return handle(async () => {
+    sameOrigin(req);
+    const ctx = await session(req);
+    const input = await body(req);
+    const profile = await requireProfile(ctx, input.profile_id);
+    if (typeof input.enabled !== "boolean") throw new ApiError(400, "Explicit boolean required");
+    let rows;
+    if (input.action === "master") {
+      if (input.enabled && (profile.category !== "PERSONAL_DEMO" || profile.entry_release_enabled !== true))
+        throw new ApiError(403, "Demo release locked");
+      rows = await scoped(ctx, profile, "aureon_account_commands", { select: "profile_id,algo_enabled" },
+        { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ algo_enabled: input.enabled }) });
+      if (rows.length !== 1 || rows[0].algo_enabled !== input.enabled) throw new ApiError(409, "Command not confirmed");
+    } else if (input.action === "strategy" && strategies.has(input.strategy_id)) {
+      rows = await scoped(ctx, profile, "aureon_strategy_controls", { strategy_id: "eq." + input.strategy_id, select: "profile_id,strategy_id,enabled" },
+        { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ enabled: input.enabled }) });
+      if (rows.length !== 1 || rows[0].strategy_id !== input.strategy_id || rows[0].enabled !== input.enabled) throw new ApiError(409, "Command not confirmed");
+    } else throw new ApiError(400, "Unsupported command");
+    return json({ ok: true, profile_id: profile.id });
+  });
+}
+export function radarGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profile = await requireProfile(ctx, queryProfile(req));
+    const row = await state(ctx, profile, "RADAR");
+    if (row?.payload?.profile_id === profile.id) {
+      const symbols = Object.fromEntries(Object.entries(row.payload.symbols ?? {}).filter(([symbol, snap]) =>
+        snap && snap.profile_id === profile.id && snap.symbol === symbol &&
+        String(snap.account_login) === String(profile.mt5_login) && snap.account_server === profile.mt5_server &&
+        Number.isFinite(snap.observed_epoch) && Date.now()/1000 - snap.observed_epoch >= -2 && Date.now()/1000 - snap.observed_epoch <= 360));
+      return json({ status: Object.keys(symbols).length ? "LIVE_SYNCED" : "AWAITING_MT5_RADAR", profile_id: profile.id, updated_utc: row.updated_at_utc, symbols });
+    }
+    return json({ status: "AWAITING_MT5_RADAR", profile_id: profile.id, updated_utc: null, symbols: {} });
+  });
+}
+export function newsGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profile = await requireProfile(ctx, queryProfile(req));
+    const row = await state(ctx, profile, "NEWS");
+    if (row?.payload && fresh(row.payload.evaluated_at_utc)) return json(row.payload);
+    return json({ evaluated_at_utc: null, feed_status: "UNAVAILABLE_FEED_LOCK", feed_healthy: false,
+      in_blackout: false, entry_blocked: true, reason: "BLOCKED_BY_HIGH_IMPACT_NEWS_FEED_UNAVAILABLE", next_event: null, upcoming_windows: [] });
+  });
+}
+export function autopsyGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profile = await requireProfile(ctx, queryProfile(req));
+    return json(await scoped(ctx, profile, "autopsy_events", { select: "*", order: "created_at_utc.desc", limit: "100" }));
+  });
+}

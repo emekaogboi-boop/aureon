@@ -5,18 +5,24 @@ import Link from "next/link";
 import { TradeJournalRow, fetchBotTelemetry } from "@/src/lib/supabase";
 import { Activity, BookOpen, RefreshCw } from "lucide-react";
 
-function explainTrade(t: TradeJournalRow) { const [s, a] = t.strategy_id.split("@"); const acct = a === "80667386" ? "Prop #80667386" : a === "486499678" ? "Exness #486499678" : a ? "#" + a : "Primary"; const d = t.direction === "LONG" ? "bullish buy" : "bearish sell"; const name = s.includes("01") ? "STRAT_01 FVG" : s.includes("02") ? "STRAT_02 Break/Retest" : s.includes("03") ? "STRAT_03 Breaker" : s; const px = Number(t.entry_price).toFixed(2); const setup = s.includes("01") ? "M15 bias aligned with M5 Fair Value Gap; " + d + " entry at " + px + "." : s.includes("02") ? "H1 trend confirmed M15 breakout + M5 retest; " + d + " entry at " + px + "." : "H4 bias confirmed H1 breaker flip + M15 reaction; " + d + " entry at " + px + "."; const p = Number(t.pnl || 0); const ex = Number(t.exit_price ?? t.entry_price).toFixed(2); const r = Number(t.pnl_r).toFixed(2); const out = t.status === "OPEN" ? "Position active under break-even and risk guardrails." : p > 0 ? "Closed in profit at " + ex + " (+$" + p.toFixed(2) + " / +" + r + "R)." : "Stopped out at " + ex + " (-$" + Math.abs(p).toFixed(2) + " / " + r + "R) within risk cap."; return { acct, name, text: setup + " " + out }; }
+function explainTrade(t: TradeJournalRow) {
+  const [s, login] = t.strategy_id.split("@");
+  const name = s.includes("01") ? "FVG" : s.includes("02") ? "Break/Retest" : s.includes("03") ? "Breaker" : s;
+  const outcome = t.status === "OPEN" ? "Position open." : "Position closed. Recorded P&L: " + Number(t.pnl).toFixed(2) + ".";
+  return { acct: login ? "#" + login : t.profile_id, name, text: outcome + " Setup evidence and exit attribution not yet reconciled." };
+}
 
 export default function JournalPage() {
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [filterSym, setFilterSym] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const loadJournal = useCallback(async () => {
     try {
       const data = await fetchBotTelemetry();
-      setTrades(data.trades);
-    } finally {
+      setTrades(data.trades); setError("");
+    } catch (e) { setTrades([]); setError(e instanceof Error ? e.message : "Journal unavailable"); } finally {
       setLoading(false);
     }
   }, []);
@@ -43,7 +49,7 @@ export default function JournalPage() {
               <BookOpen className="h-5 w-5 text-[#1D4ED8]" />
               <h1 className="text-xl font-bold tracking-tight">Trade Journal</h1>
             </div>
-            <p className="text-xs text-slate-300 mt-1 font-mono">Verified Execution History &amp; R-Multiple Ledger</p>
+            <p className="text-xs text-slate-300 mt-1 font-mono">Account-scoped history · R estimates not reconciled</p>
           </div>
           <div className="flex items-center gap-2">
             <Link href="/autopsy" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white">
@@ -58,6 +64,7 @@ export default function JournalPage() {
       </div>
 
       <div className="mx-auto max-w-5xl px-4 pt-5 space-y-5">
+        {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <span className="text-[11px] uppercase text-slate-500">Logged Trades</span>

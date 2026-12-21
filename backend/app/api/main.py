@@ -47,7 +47,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['http://localhost:3000', 'http://127.0.0.1:3000', '*'],
+    allow_origins=['http://localhost:3000', 'http://127.0.0.1:3000'],
     allow_credentials=True,
     allow_methods=['*'],
     allow_headers=['*'],
@@ -348,13 +348,9 @@ def patch_config(patch: ConfigPatch):
     update_data = patch.model_dump(exclude_unset=True)
     new_mode = update_data.get('execution_mode')
     new_allow_live = update_data.get('allow_live_trading')
-    if new_mode == 'LIVE':
-        if not new_allow_live:
-            raise HTTPException(status_code=400, detail='Safety Gate Violation: execution_mode is LIVE but allow_live_trading is false.')
-        confirm_env = os.getenv('AUREON_CONFIRM_LIVE', '')
-        if confirm_env != 'I_ACCEPT_LIVE_RISK':
-            raise HTTPException(status_code=400, detail='Two-Key Safety Gate Violation: LIVE mode requires AUREON_CONFIRM_LIVE=I_ACCEPT_LIVE_RISK')
-    
+    if new_mode == 'LIVE' or new_allow_live is True:
+        raise HTTPException(status_code=403, detail='LIVE execution is unavailable in demo-only development.')
+
     for k, v in update_data.items():
         _runtime_config[k] = v
 

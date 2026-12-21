@@ -1,5 +1,6 @@
 "use client";
 
+import { secureFetch, profileQuery } from "@/src/lib/supabase";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Radio } from "lucide-react";
 
@@ -32,7 +33,7 @@ function CriterionRow({ label, met, detail }: { label: string; met: boolean; det
   );
 }
 
-export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" }: { profileId?: string }) {
+export default function LiveSetupRadarPanel({ profileId = "" }: { profileId?: string }) {
   const [symbolsMap, setSymbolsMap] = useState<Record<string, SymbolRadarData>>({});
   const [selectedSym, setSelectedSym] = useState<string>("XAUUSDm");
   const [status, setStatus] = useState<string>("SYNCING");
@@ -41,16 +42,13 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     let active = true; setSymbolsMap({});
     async function loadRadar() {
       try {
-        const res = await fetch(`/api/setup-radar?profile_id=${encodeURIComponent(profileId)}`, { cache: "no-store" });
-        if (res.ok && active) {
-          const data = await res.json();
-          setStatus(data.status ?? "LIVE_SYNCED");
-          if (data.symbols && typeof data.symbols === "object") {
-            setSymbolsMap((prev) => ({ ...prev, ...data.symbols }));
-          }
+        const data = await secureFetch("/api/setup-radar" + profileQuery(profileId));
+        if (active) {
+          setStatus(data.status ?? "AWAITING_MT5_RADAR");
+          setSymbolsMap(data.symbols ?? {});
         }
       } catch {
-        // retain last state
+        if (active) { setSymbolsMap({}); setStatus("RADAR_UNAVAILABLE"); }
       }
     }
     loadRadar();
@@ -58,8 +56,8 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
     return () => { active = false; clearInterval(timer); };
   }, [profileId]);
 
-  const keys = profileId === "prop_eval_100k" ? ["XAUUSD", "BTCUSD", "EURUSD", "US100"] : ["XAUUSDm", "BTCUSDm", "EURUSDm", "USTECm"];
-  const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0];
+  const keys = Object.keys(symbolsMap);
+  const activeKey = keys.includes(selectedSym) ? selectedSym : keys[0] ?? "";
   const r = symbolsMap[activeKey];
   const s1BiasOk = r ? (r.m15_bias === "BULLISH" || r.m15_bias === "BEARISH") : false;
   const s2BiasOk = r ? (r.h1_bias === "BULLISH" || r.h1_bias === "BEARISH") : false;
@@ -86,7 +84,7 @@ export default function LiveSetupRadarPanel({ profileId = "exness_demo_primary" 
 
       {!r ? (
         <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 text-xs text-[#64748B]">
-          Waiting for next closed M5 bar radar snapshot from MT5 ({activeKey})...
+          Waiting for next closed M5 bar radar snapshot from the selected MT5 account...
         </div>
       ) : (
         <>

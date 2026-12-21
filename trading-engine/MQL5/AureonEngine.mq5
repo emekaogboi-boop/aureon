@@ -164,8 +164,8 @@ void ManageBreakEven(string sym, double bid, double ask)
 
 void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, string bias)
 {
-   if(g_autopsyFileHandle==INVALID_HANDLE) return;
-   FileWriteString(g_autopsyFileHandle,StringFormat("{\"timestamp\":\"%s\",\"strategy\":\"%s\",\"event\":\"%s\",\"spread\":%d,\"bias\":\"%s\"}\n",TimeToString(utcNow,TIME_DATE|TIME_SECONDS),stratId,ev,spreadPts,bias));
+   if(g_autopsyFileHandle==INVALID_HANDLE || g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   FileWriteString(g_autopsyFileHandle,StringFormat("{\"profile_id\":\"%s\",\"account_login\":%I64d,\"account_server\":\"%s\",\"symbol\":\"%s\",\"timestamp\":\"%s\",\"strategy\":\"%s\",\"event\":\"%s\",\"spread\":%d,\"bias\":\"%s\"}\n",InpExpectedProfileId,InpExpectedAccountLogin,InpExpectedAccountServer,g_activeSymbol,TimeToString(utcNow,TIME_DATE|TIME_SECONDS),stratId,ev,spreadPts,bias));
    FileFlush(g_autopsyFileHandle);
 }
 
@@ -173,8 +173,9 @@ string BiasIntToStr(int b) { return (b==1) ? "BULLISH" : ((b==-1) ? "BEARISH" : 
 
 void PublishRadarSnapshot(datetime utcNow, string m15Bias, bool sessionOk, bool spreadOk, bool newsOk, bool fvgPresent, string fvgDir, double fvgLow, double fvgHigh)
 {
-   if(g_setupRadar==NULL) return;
+   if(g_setupRadar==NULL || g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
    SetupRadarSnapshot snap;
+   snap.profileId=InpExpectedProfileId; snap.accountLogin=InpExpectedAccountLogin; snap.accountServer=InpExpectedAccountServer;
    snap.symbol=g_activeSymbol; snap.timestampUtc=utcNow; snap.m15Bias=m15Bias;
    snap.h1Bias=(g_breakRetest!=NULL) ? BiasIntToStr(g_breakRetest.GetH1Bias()) : "NEUTRAL";
    snap.h4Bias=(g_breakerBlock!=NULL) ? BiasIntToStr(g_breakerBlock.GetH4Bias()) : "NEUTRAL";

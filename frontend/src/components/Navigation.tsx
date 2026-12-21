@@ -22,7 +22,7 @@ export default function Navigation() {
 
     const syncMode = () => {
       fetchBotTelemetry()
-        .then((res) => setExecMode(res.status.execution_mode))
+        .then((res) => setExecMode(res.status?.execution_mode ?? "DEMO"))
         .catch(() => {});
     };
     syncMode();

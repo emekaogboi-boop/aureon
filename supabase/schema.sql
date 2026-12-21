@@ -1,15 +1,15 @@
-﻿-- Aureon Telemetry & Strategy Control Schema
+-- Aureon Telemetry & Strategy Control Schema
 
 create extension if not exists "pgcrypto";
 
 create table if not exists public.bot_status (
     id text primary key,
     symbol text not null default 'XAUUSDm',
-    account_login bigint not null default 486499678,
+    account_login bigint not null,
     execution_mode text not null default 'DEMO' check (execution_mode in ('BACKTEST', 'DEMO', 'LIVE')),
-    algo_enabled boolean not null default true,
-    balance numeric(14, 2) not null default 100000.00,
-    equity numeric(14, 2) not null default 100000.00,
+    algo_enabled boolean not null default false,
+    balance numeric(14, 2) not null,
+    equity numeric(14, 2) not null,
     daily_pnl numeric(14, 2) not null default 0.00,
     daily_pnl_pct numeric(8, 4) not null default 0.0000,
     drawdown_pct numeric(8, 4) not null default 0.0000,
@@ -64,18 +64,6 @@ create table if not exists public.autopsy_events (
 
 create index if not exists idx_autopsy_events_created_at_utc on public.autopsy_events (created_at_utc desc);
 
-insert into public.bot_status (
-    id, symbol, account_login, execution_mode, algo_enabled,
-    balance, equity, daily_pnl, daily_pnl_pct, drawdown_pct,
-    spread_points, open_positions, active_strategy, last_heartbeat_utc
-)
-values (
-    'aureon_xauusd_primary', 'XAUUSDm', 486499678, 'DEMO', true,
-    100000.00, 100000.00, 0.00, 0.0000, 0.0000,
-    0, 0, 'PORTFOLIO_ALL', now()
-)
-on conflict (id) do nothing;
-
 insert into public.strategy_controls (
     strategy_id, display_name, enabled, risk_per_trade_pct, max_trades_per_day, max_spread_points
 )
@@ -90,26 +78,6 @@ alter table public.strategy_controls enable row level security;
 alter table public.trades enable row level security;
 alter table public.autopsy_events enable row level security;
 
-grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update on public.bot_status to anon, authenticated, service_role;
-grant select, insert, update on public.strategy_controls to anon, authenticated, service_role;
-grant select, insert, update on public.trades to anon, authenticated, service_role;
-grant select, insert, update on public.autopsy_events to anon, authenticated, service_role;
-
-drop policy if exists "bot_status_select" on public.bot_status;
-create policy "bot_status_select" on public.bot_status for select to anon, authenticated using (true);
-
-drop policy if exists "bot_status_update" on public.bot_status;
-create policy "bot_status_update" on public.bot_status for update to anon, authenticated using (true) with check (true);
-
-drop policy if exists "strategy_controls_select" on public.strategy_controls;
-create policy "strategy_controls_select" on public.strategy_controls for select to anon, authenticated using (true);
-
-drop policy if exists "strategy_controls_update" on public.strategy_controls;
-create policy "strategy_controls_update" on public.strategy_controls for update to anon, authenticated using (true) with check (true);
-
-drop policy if exists "trades_select" on public.trades;
-create policy "trades_select" on public.trades for select to anon, authenticated using (true);
-
-drop policy if exists "autopsy_events_select" on public.autopsy_events;
-create policy "autopsy_events_select" on public.autopsy_events for select to anon, authenticated using (true);
+-- Fresh installs are closed to browser clients until profile migration is applied.
+revoke all on public.bot_status, public.strategy_controls, public.trades, public.autopsy_events from public, anon, authenticated;
+grant select, insert, update, delete on public.bot_status, public.strategy_controls, public.trades, public.autopsy_events to service_role;

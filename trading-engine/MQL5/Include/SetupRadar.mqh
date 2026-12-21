@@ -8,6 +8,9 @@
 struct SetupRadarSnapshot
 {
    string   symbol;
+   string   profileId;
+   long     accountLogin;
+   string   accountServer;
    datetime timestampUtc;
    string   m15Bias;
    string   h1Bias;
@@ -123,8 +126,8 @@ public:
       Comment(hud);
 
       string jHead = StringFormat(
-         "{\"symbol\":\"%s\",\"timestamp_utc\":\"%s\",\"m15_bias\":\"%s\",\"h1_bias\":\"%s\",\"h4_bias\":\"%s\",",
-         snap.symbol, TimeToString(snap.timestampUtc, TIME_DATE | TIME_SECONDS), snap.m15Bias, snap.h1Bias, snap.h4Bias
+         "{\"profile_id\":\"%s\",\"account_login\":%I64d,\"account_server\":\"%s\",\"observed_epoch\":%I64d,\"symbol\":\"%s\",\"timestamp_utc\":\"%s\",\"m15_bias\":\"%s\",\"h1_bias\":\"%s\",\"h4_bias\":\"%s\",",
+         snap.profileId, snap.accountLogin, snap.accountServer, (long)TimeGMT(), snap.symbol, TimeToString(snap.timestampUtc, TIME_DATE | TIME_SECONDS), snap.m15Bias, snap.h1Bias, snap.h4Bias
       );
       string jGates = StringFormat(
          "\"gates\":{\"session_ok\":%s,\"spread_ok\":%s,\"news_ok\":%s},",

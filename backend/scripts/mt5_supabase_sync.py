@@ -5,6 +5,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import datetime, timedelta, timezone
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ except ImportError:
     mt5 = None
 
 def _autoload_env() -> None:
-    for env_rel in [".env.supabase", ".env", "frontend/.env.local"]:
+    for env_rel in [".env.supabase", ".env"]:
         ef = ROOT_DIR / env_rel
         if ef.exists():
             for line in ef.read_text(encoding="utf-8").splitlines():
@@ -30,8 +31,8 @@ def _autoload_env() -> None:
                     os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 _autoload_env()
-SUPABASE_URL = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+SUPABASE_URL = os.getenv("AUREON_SECURE_SUPABASE_URL", "")
+SUPABASE_SERVICE_KEY = os.getenv("AUREON_SECURE_SUPABASE_SERVICE_ROLE_KEY", "")
 _default_syms = "XAUUSD,BTCUSD,EURUSD,US100" if os.getenv("AUREON_PROFILE_ID") == "prop_eval_100k" else "XAUUSDm,BTCUSDm,EURUSDm,USTECm"
 SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", _default_syms).split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
@@ -39,7 +40,7 @@ MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
 PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "").strip()
-BOT_ROW_ID = f"aureon_profile_{PROFILE_ID}"
+BOT_ROW_ID = f"aureon_secure_profile_{PROFILE_ID}"
 
 
 def find_mql5_files_dir(term_exe: str | None = None) -> Path | None:
@@ -63,7 +64,7 @@ def find_mql5_files_dir(term_exe: str | None = None) -> Path | None:
 
 def supabase_request(method: str, path: str, payload: dict | list | None = None, prefer: str = "return=minimal"):
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.")
+        raise RuntimeError("Missing isolated AUREON_SECURE_SUPABASE_URL or AUREON_SECURE_SUPABASE_SERVICE_ROLE_KEY.")
     url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
@@ -114,6 +115,47 @@ def evaluate_account_verification(remote_controls: list[dict], mt5_login: int, m
                                os.getenv("AUREON_EXPECTED_SERVER", ""))
 
 
+def scoped_profile(rows, profile_id, owner_id):
+    """The service-role bridge must enforce its own owner/profile boundary."""
+    try:
+        owner = str(uuid.UUID(owner_id))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    if row.get("id") != profile_id or row.get("owner_id") != owner:
+        return None
+    return row
+
+
+def scoped_controls(rows, profile_id):
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or r.get("profile_id") != profile_id for r in rows):
+        return []
+    return rows
+
+
+def remote_profile_verification(profile, login, server, trade_mode):
+    state = [{"strategy_id": "ACCOUNT_MANAGER_STATE",
+              "display_name": json.dumps({"profiles": [profile]})}] if profile else []
+    return evaluate_account_verification(state, login, server, trade_mode)
+
+
+def telemetry_identity_matches(payload, account):
+    return (isinstance(payload, dict) and payload.get("profile_id") == PROFILE_ID
+            and type(payload.get("account_login")) is int
+            and payload.get("account_login") == account.get("mt5_login")
+            and payload.get("account_server") == account.get("mt5_server")
+            and account.get("verified") is True)
+
+
+def publish_profile_state(kind, payload, now_utc):
+    supabase_request("POST", "aureon_profile_state?on_conflict=profile_id,kind", [{
+        "profile_id": PROFILE_ID, "kind": kind, "payload": payload,
+        "updated_at_utc": now_utc.isoformat(),
+    }], prefer="resolution=merge-duplicates,return=minimal")
+
+
 def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[dict], stale_tick: bool,
                           open_risk_pct: float, news_state: dict, acct_check: dict | None = None,
                           eod_equity: float = 0.0, issued_epoch: int | None = None) -> None:
@@ -150,7 +192,7 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
     atomic_write(files_dir / "aureon_demo_gate_v1.txt", lease)
 
 
-def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
+def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: dict) -> None:
     if files_dir is None:
         return
     radars: dict[str, dict] = {}
@@ -159,25 +201,15 @@ def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime) -> None:
         if not rfile.exists():
             continue
         try:
-            radars[sym] = json.loads(rfile.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip())
+            raw = json.loads(rfile.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip())
+            if telemetry_identity_matches(raw, account) and raw.get("symbol") == sym:
+                radars[sym] = raw
         except Exception:
             continue
     if not radars:
         return
     payload = {"updated_utc": now_utc.isoformat(), "profile_id": PROFILE_ID, "symbols": radars}
-    for tid in [f"SETUP_RADAR_STATE_{PROFILE_ID}", "SETUP_RADAR_STATE"]:
-        try:
-            supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
-                "strategy_id": tid,
-                "display_name": json.dumps(payload, separators=(",", ":")),
-                "enabled": True,
-                "risk_per_trade_pct": 0.0,
-                "max_trades_per_day": 0,
-                "max_spread_points": 0,
-                "updated_at_utc": now_utc.isoformat(),
-            }], prefer="resolution=merge-duplicates,return=minimal")
-        except Exception:
-            pass
+    publish_profile_state("RADAR", payload, now_utc)
 
 
 def read_autopsy_lines_shared(autopsy_path: Path, autopsy_offset: int) -> tuple[list[str], int]:
@@ -211,7 +243,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         raise RuntimeError("MetaTrader5 Python package is not installed in active environment.")
     term_exe = find_mt5_terminal_exe()
     files_dir = find_mql5_files_dir(term_exe)
-    if not PROFILE_ID or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in PROFILE_ID):
+    if not 1 <= len(PROFILE_ID) <= 64 or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in PROFILE_ID):
         raise RuntimeError("Explicit AUREON_PROFILE_ID required.")
     if not term_exe or files_dir is None:
         raise RuntimeError("Explicit MT5 terminal and unambiguous MQL5 Files directory required.")
@@ -234,14 +266,22 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     account_server = str(getattr(acct, "server", "") or "")
     terminal_algo = bool(acct.trade_allowed)
 
-    remote_status = supabase_request("GET", f"bot_status?id=eq.aureon_profile_{PROFILE_ID}&select=algo_enabled") or []
-    remote_controls = supabase_request("GET", "strategy_controls?select=strategy_id,enabled,display_name") or []
-    acct_check = evaluate_account_verification(remote_controls, account_login, account_server, getattr(acct, "trade_mode", None))
+    owner_id = os.getenv("AUREON_OWNER_ID", "")
+    profile_filter = f"profile_id=eq.{PROFILE_ID}"
+    profile = scoped_profile(supabase_request("GET", f"aureon_accounts?id=eq.{PROFILE_ID}&select=*"), PROFILE_ID, owner_id)
+    if profile is None:
+        atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        raise RuntimeError("Profile ownership binding failed; telemetry and entries blocked.")
+    remote_status = scoped_controls(supabase_request("GET", f"aureon_account_commands?{profile_filter}&select=profile_id,algo_enabled"), PROFILE_ID)
+    remote_controls = scoped_controls(supabase_request("GET", f"aureon_strategy_controls?{profile_filter}&select=profile_id,strategy_id,enabled,display_name"), PROFILE_ID)
+    acct_check = remote_profile_verification(profile, account_login, account_server, getattr(acct, "trade_mode", None))
     if acct_check["verified"] is not True:
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        # Do not upload actual identity/broker balances from the mismatched account.
+        publish_profile_state("VERIFICATION", {"verified": False, "reason": "ACCOUNT_BINDING_MISMATCH"}, now_utc)
         raise RuntimeError("Demo account binding failed; telemetry and entries blocked.")
     terminal_info = mt5.terminal_info()
-    cloud_algo = master_enabled(remote_status)
+    cloud_algo = profile.get("entry_release_enabled") is True and master_enabled(remote_status)
     algo_enabled = (terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
                     and bool(getattr(terminal_info, "connected", False))
                     and bool(getattr(terminal_info, "trade_allowed", False))
@@ -259,6 +299,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
     open_risk_pct = compute_open_risk_pct(positions, equity)
 
+    deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
     news_state = evaluate_news_state(now_utc)
     # Recheck the live terminal binding after external calls, before issuing a lease.
     refreshed = mt5.account_info()
@@ -280,6 +321,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         direction = "LONG" if int(p.type) == mt5.POSITION_TYPE_BUY else "SHORT"
         be_armed = (direction == "LONG" and p.sl >= p.price_open) or (direction == "SHORT" and 0 < p.sl <= p.price_open)
         trade_row = {
+            "profile_id": PROFILE_ID,
             "ticket": int(p.ticket),
             "strategy_id": f"{strategy_from_comment(p.comment)}@{account_login}",
             "symbol": str(p.symbol),
@@ -294,9 +336,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
             "status": "OPEN",
             "opened_at_utc": datetime.fromtimestamp(int(p.time), tz=timezone.utc).isoformat(),
         }
-        supabase_request("POST", "trades?on_conflict=ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
+        supabase_request("POST", "trades?on_conflict=profile_id,ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
 
-    deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
     in_by_pos = {int(x.position_id): x for x in deals if int(getattr(x, "entry", -1)) == mt5.DEAL_ENTRY_IN}
     risk_pct_cfg = float(((acct_check or {}).get("active_profile") or {}).get("risk_pct", 0.10 if "prop" in PROFILE_ID.lower() else 1.0) or 1.0)
     risk_usd_est = max(1.0, equity * (risk_pct_cfg / 100.0))
@@ -309,6 +350,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         deal_sym = str(getattr(d, "symbol", "") or (getattr(in_deal, "symbol", "") if in_deal is not None else "") or SYMBOL)
         net_pnl = round(float(d.profit) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "commission", 0.0)), 2)
         closed_row = {
+            "profile_id": PROFILE_ID,
             "ticket": int(d.position_id),
             "strategy_id": f"{strategy_from_comment(in_deal.comment if in_deal is not None and in_deal.comment else d.comment)}@{account_login}",
             "symbol": deal_sym,
@@ -326,7 +368,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         }
         if in_deal is not None:
             closed_row["opened_at_utc"] = datetime.fromtimestamp(int(in_deal.time), tz=timezone.utc).isoformat()
-        supabase_request("POST", "trades?on_conflict=ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
+        supabase_request("POST", "trades?on_conflict=profile_id,ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
 
     if day_start_equity <= 0.0:
         day_start_equity = equity
@@ -341,6 +383,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "symbol": SYMBOL,
         "account_login": account_login,
         "gate_state": "ARMED" if algo_enabled else "PAUSED",
+        "algo_enabled": algo_enabled,
+        "open_risk_pct": open_risk_pct,
         "balance": round(balance, 2),
         "equity": round(equity, 2),
         "daily_pnl": round(daily_pnl, 2),
@@ -350,32 +394,17 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "open_positions": open_positions,
         "last_heartbeat_utc": now_utc.isoformat(),
     }
-    prof_row = dict(status_payload, id=BOT_ROW_ID, execution_mode="DEMO", active_strategy="PORTFOLIO_ALL")
-    supabase_request("PATCH", f"bot_status?id=eq.{BOT_ROW_ID}", prof_row)
-    # The selected profile is authoritative; never overwrite another profile's legacy row.
-    try:
-        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
-            "strategy_id": f"ACCOUNT_VERIFY_STATE_{PROFILE_ID}",
-            "display_name": json.dumps(acct_check, separators=(",", ":")),
-            "enabled": bool(acct_check["verified"]),
-            "risk_per_trade_pct": 0.0,
-            "max_trades_per_day": 0,
-            "max_spread_points": 0,
-            "updated_at_utc": now_utc.isoformat(),
-        }], prefer="resolution=merge-duplicates,return=minimal")
-        supabase_request("POST", "strategy_controls?on_conflict=strategy_id", [{
-            "strategy_id": "NEWS_GUARD_STATE",
-            "display_name": json.dumps(news_state),
-            "enabled": not bool(news_state.get("entry_blocked", False)),
-            "risk_per_trade_pct": 0.0,
-            "max_trades_per_day": 0,
-            "max_spread_points": 0,
-            "updated_at_utc": now_utc.isoformat(),
-        }], prefer="resolution=merge-duplicates,return=minimal")
-    except Exception:
-        pass
-
-    relay_setup_radar_files(files_dir, now_utc)
+    prof_row = dict(status_payload, id=BOT_ROW_ID, profile_id=PROFILE_ID,
+                    execution_mode="DEMO", active_strategy="PORTFOLIO_ALL",
+                    risk_profile="PERSONAL_DEMO", daily_loss_limit_pct=profile["daily_loss_pct"],
+                    max_dd_limit_pct=profile["max_dd_pct"])
+    supabase_request("POST", "bot_status?on_conflict=profile_id", [prof_row],
+                     prefer="resolution=merge-duplicates,return=minimal")
+    # The profile row is immutable; publish only account-scoped state.
+    publish_profile_state("VERIFICATION", {k: acct_check[k] for k in (
+        "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason")}, now_utc)
+    publish_profile_state("NEWS", news_state, now_utc)
+    relay_setup_radar_files(files_dir, now_utc, acct_check)
     if files_dir is not None:
         autopsy_path = files_dir / "aureon_autopsy.jsonl"
         if autopsy_path.exists():
@@ -387,7 +416,10 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                     continue
                 try:
                     item = json.loads(raw)
+                    if not telemetry_identity_matches(item, acct_check):
+                        continue
                     events.append({
+                        "profile_id": PROFILE_ID,
                         "strategy_id": item.get("strategy", "PORTFOLIO_ALL"),
                         "event_type": item.get("event", "tick_evaluated"),
                         "bias": item.get("bias", "NEUTRAL"),

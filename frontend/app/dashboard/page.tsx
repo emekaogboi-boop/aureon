@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BotStatusRow, StrategyControlRow, TradeJournalRow, applyRiskProfile, fetchBotTelemetry, updateStrategyEnabled } from "@/src/lib/supabase";
+import { StrategyControlRow, TradeJournalRow, fetchBotTelemetry, updateStrategyEnabled } from "@/src/lib/supabase";
 import StrategyControlsPanel from "@/src/components/StrategyControlsPanel";
 import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 
 export default function CommandCenterPage() {
-  const [status, setStatus] = useState<BotStatusRow | null>(null);
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,11 +17,11 @@ export default function CommandCenterPage() {
     try {
       setError(null);
       const data = await fetchBotTelemetry();
-      setStatus(data.status);
       setControls(data.controls);
       setTrades(data.trades);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Telemetry unavailable");
+      setControls([]); setTrades([]);
     } finally {
       setLoading(false);
     }
@@ -38,25 +37,10 @@ export default function CommandCenterPage() {
     const next = !row.enabled;
     setBusyId(row.strategy_id);
     try {
-      await updateStrategyEnabled(row.strategy_id, next);
+      await updateStrategyEnabled(row.strategy_id, next, row.profile_id);
       setControls((prev) => prev.map((c) => (c.strategy_id === row.strategy_id ? { ...c, enabled: next } : c)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Strategy toggle failed");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleProfileSwitch = async (profile: "PERSONAL_LIVE" | "PROP_FIRM") => {
-    const nextRisk = profile === "PROP_FIRM" ? 0.5 : 1.0;
-    const nextDailyPct = profile === "PROP_FIRM" ? 1.5 : 10.0;
-    setBusyId(profile);
-    try {
-      await applyRiskProfile(profile);
-      setControls((prev) => prev.map((c) => ({ ...c, risk_per_trade_pct: nextRisk })));
-      setStatus((prev) => (prev ? { ...prev, risk_profile: profile, daily_loss_limit_pct: nextDailyPct } : prev));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Profile switch failed");
     } finally {
       setBusyId(null);
     }
@@ -88,7 +72,6 @@ export default function CommandCenterPage() {
           trades={trades}
           busyId={busyId}
           onToggleStrategy={handleStrategyToggle}
-          onSwitchProfile={handleProfileSwitch}
         />
         <NewsAndInstrumentsPanel trades={trades} />
       </div>

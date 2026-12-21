@@ -1,5 +1,7 @@
 # AUREON upgrade — phase 1: personal demo safety
 
+> Phase 2 supersedes the database configuration and provisioning below. See [DEMO_SECURITY_PHASE_2.md](DEMO_SECURITY_PHASE_2.md) before any integration testing.
+
 Development branch only. Do not merge or deploy this build yet. The existing deployed dashboard,
 database, EA and VPS are not changed by this branch. No broker orders were sent by the development tests.
 
