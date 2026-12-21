@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AccountProfile } from "@/src/lib/supabase";
 import AureonLogo from "@/src/components/AureonLogo";
+import Navigation from "@/src/components/Navigation";
+import ThemeToggle from "@/src/components/ThemeToggle";
+import { ErrorBanner } from "@/src/components/ui";
+import { Lock } from "lucide-react";
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<AccountProfile[] | null>(null);
@@ -12,6 +16,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const sessionSequence = useRef(0);
 
   const accept = useCallback((items: AccountProfile[]) => {
     const stored = window.sessionStorage.getItem("aureon_selected_profile_id");
@@ -22,82 +27,83 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   const check = useCallback(async () => {
+    const run = ++sessionSequence.current;
     try {
       const res = await fetch("/api/session", { cache: "no-store" });
+      if (run !== sessionSequence.current) return;
       if (!res.ok) {
         setProfiles(null);
         if (res.status !== 401) setError("Secure workspace unavailable. Contact the administrator.");
         return;
       }
       const data = await res.json();
+      if (run !== sessionSequence.current) return;
       accept(data.profiles ?? []);
       setError("");
     } catch {
+      if (run !== sessionSequence.current) return;
       setProfiles(null);
       setError("Could not verify the session.");
-    } finally { setLoading(false); }
+    } finally { if (run === sessionSequence.current) setLoading(false); }
   }, [accept]);
 
   useEffect(() => {
     check();
     const timer = setInterval(check, 60000);
-    const expire = () => { setProfiles(null); setSelected(""); setError("Session expired. Sign in again."); };
+    const expire = () => { ++sessionSequence.current; setLoading(false); setProfiles(null); setSelected(""); setError("Session expired. Sign in again."); };
     window.addEventListener("aureon-session-expired", expire);
     return () => { clearInterval(timer); window.removeEventListener("aureon-session-expired", expire); };
   }, [check]);
 
   async function signIn(event: FormEvent) {
     event.preventDefault();
-    setBusy(true); setError("");
+    if (busy) return;
+    ++sessionSequence.current; setBusy(true); setError("");
     try {
       const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }), cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Sign in failed");
-      accept(data.profiles ?? []);
+      ++sessionSequence.current; accept(data.profiles ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in failed"); }
     finally { setBusy(false); setPassword(""); }
   }
 
   async function signOut() {
+    ++sessionSequence.current;
     try {
       const response = await fetch("/api/session", { method: "DELETE", cache: "no-store" });
       if (!response.ok) throw new Error();
+      ++sessionSequence.current;
       window.sessionStorage.removeItem("aureon_selected_profile_id");
       setProfiles(null); setSelected(""); setError("");
     } catch { setError("Sign out failed. Please try again."); }
   }
 
-  if (loading) return <div className="min-h-screen grid place-items-center bg-[#0B1F3A] text-white">Verifying secure session…</div>;
+  if (loading) return <div className="au-signin-main" style={{ minHeight: "100dvh" }}><div className="au-row"><Lock size={18} className="au-accent" />Verifying secure session…</div></div>;
   if (!profiles) return (
-    <div className="min-h-screen grid place-items-center bg-[#0B1F3A] p-6">
-      <form onSubmit={signIn} className="w-full max-w-md space-y-5 rounded-2xl bg-white p-8 shadow-xl">
-        <div className="flex items-center gap-3"><AureonLogo className="w-10 h-10" /><h1 className="text-xl font-bold text-[#0B1F3A] tracking-widest">AUREON</h1></div>
-        <div><h2 className="text-lg font-bold">Secure sign in</h2><p className="text-sm text-slate-600">Use your authorized AUREON account.</p></div>
-        <label className="block text-sm font-medium">Email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 w-full rounded border border-slate-300 p-2" /></label>
-        <label className="block text-sm font-medium">Password<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="mt-1 w-full rounded border border-slate-300 p-2" /></label>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-        <button disabled={busy} type="submit" className="w-full rounded-lg bg-[#1D4ED8] py-2.5 font-semibold text-white disabled:opacity-50">{busy ? "Signing in…" : "Sign in"}</button>
-      </form>
-    </div>
-  );
-
-  const account = profiles.find(p => p.id === selected);
-  return <>
-    <div className="bg-[#0B1F3A] text-white px-4 py-2 flex flex-wrap gap-3 items-center justify-between border-b border-slate-700">
-      <label className="flex flex-wrap items-center gap-2 text-xs">Account
-        <select value={selected} onChange={e => {
-          window.sessionStorage.setItem("aureon_selected_profile_id", e.target.value); setSelected(e.target.value);
-        }} className="rounded bg-slate-800 border border-slate-600 p-1.5">
-          {profiles.map(p => <option key={p.id} value={p.id}>{p.label} · {p.category.replaceAll("_", " ")} · #{p.mt5_login}</option>)}
-        </select>
-      </label>
-      <div className="flex items-center gap-3 text-xs">
-        <span className="text-slate-300">{account?.entry_release_enabled && account.category === "PERSONAL_DEMO" ? "Personal demo release eligible" : "Execution locked"}</span>
-        <button onClick={signOut} className="rounded border border-slate-500 px-3 py-1.5 hover:bg-slate-700">Sign out</button>
+    <div className="au-signin">
+      <div className="au-signin-brand">
+        <div className="au-row"><AureonLogo className="au-brand-icon" /><span className="au-wordmark">AUREON</span></div>
+        <h1>Demo trading workspace</h1>
+        <p>Authorized accounts only. Monitor setups, account data and trade decisions without enabling live or prop execution.</p>
+        <div className="au-sandbox"><Lock size={16} />Demo-only development</div>
+      </div>
+      <div className="au-signin-main">
+        <div className="au-signin-theme"><ThemeToggle /></div>
+        <form onSubmit={signIn} className="au-card au-signin-form">
+          <div><h2>Sign in</h2><p className="au-muted au-small">Use your authorized AUREON account.</p></div>
+          <label className="au-field">Email<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} className="au-input" /></label>
+          <label className="au-field">Password<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="au-input" /></label>
+          <ErrorBanner message={error} />
+          <button disabled={busy} type="submit" className="au-btn au-btn-primary">{busy ? "Signing in…" : "Sign in securely"}</button>
+        </form>
       </div>
     </div>
-    {error && <p role="alert" className="bg-red-50 text-red-700 p-3">{error}</p>}
-    {account ? <div key={selected} className="flex flex-col flex-1">{children}</div> : <p className="p-6">No trading account is assigned. Contact the administrator.</p>}
-  </>;
+  );
+  return <Navigation profiles={profiles} selected={selected} error={error} onSignOut={signOut} onSelect={id => {
+    if (!profiles.some(p => p.id === id)) return;
+    window.sessionStorage.setItem("aureon_selected_profile_id", id);
+    setSelected(id);
+  }}>{children}</Navigation>;
 }

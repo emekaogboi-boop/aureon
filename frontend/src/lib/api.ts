@@ -44,7 +44,7 @@ export async function fetchAutopsy(): Promise<AutopsyItem[]> {
     const action: AutopsyItem["action"] = event === "entry_filled" ? "EXECUTED" :
       /block|halt|reject|limit|not_confirmed/.test(event) ? "BLOCKED" : "SKIPPED";
     return {
-      id: String(r.id).slice(0, 8).toUpperCase(), timestamp: String(r.created_at_utc ?? ""),
+      id: String(r.id), timestamp: String(r.created_at_utc ?? ""),
       symbol: String(meta.symbol ?? "MULTI"), action, reason: String(r.reason || r.event_type || "Evaluated"),
       timeframe: String(meta.timeframe ?? "—"), fvgSizePts: Number(meta.fvg_size_pts ?? 0),
       spreadPts: Number(r.spread_points ?? 0), details: JSON.stringify(meta),

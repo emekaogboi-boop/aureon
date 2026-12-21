@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AUREON design fixture (synthetic)</title><link rel="stylesheet" href="../app/globals.css"></head>
+<body>
+<div class="au-shell">
+ <aside class="au-sidebar">
+  <a class="au-brand" href="#" aria-label="Aureon home"><span class="au-brand-icon" style="display:grid;place-items:center;background:#174aa2;border-radius:9px;color:white;font-weight:750">A</span><span class="au-wordmark">AUREON</span></a>
+  <nav class="au-nav"><a href="#" aria-current="page">▦ <span class="au-nav-label">Overview</span></a><a href="#">◉ <span class="au-nav-label">Strategies</span></a><a href="#">▤ <span class="au-nav-label">Journal</span></a><a href="#">∿ <span class="au-nav-label">Decision log</span></a><a href="#">◇ <span class="au-nav-label">Backtest lab</span></a><a href="#">⚙ <span class="au-nav-label">Accounts &amp; risk</span></a></nav>
+  <div class="au-sidebar-foot"><div class="au-sandbox">◆ <span>Demo-only development</span></div></div>
+ </aside>
+ <div class="au-workspace">
+  <header class="au-topbar"><div class="au-topbar-context"><a class="au-mobile-brand"><span class="au-wordmark">AUREON</span></a><span class="au-page-context">Workspace / Overview</span></div>
+   <div class="au-toolbar"><span class="au-clock au-mono">17:25:09 UTC</span><div class="au-account-select">◈ <label><small>Viewing · Personal demo</small><select aria-label="Account"><option>Design fixture — Personal demo · #12345</option></select></label></div><button class="au-btn au-icon-btn" aria-label="Theme" id="toggle">☾</button><button class="au-btn au-icon-btn" aria-label="Sign out">↪</button></div>
+  </header>
+  <div class="au-mobile-menu"><nav class="au-mobile-nav"><a href="#" aria-current="page"><span class="au-nav-label">Overview</span></a><a href="#">Strategies</a><a href="#">Journal</a><a href="#">Decision log</a><a href="#">Backtest lab</a><a href="#">Accounts &amp; risk</a></nav></div>
+  <main class="au-main"><div class="au-page">
+    <header class="au-page-header"><div><h1>Execution overview</h1><p>STATIC DESIGN FIXTURE — synthetic UI data, not connected to MT5</p></div><div class="au-actions"><span class="au-tag au-tag-good"><span class="au-dot"></span>Fixture bridge</span><button class="au-btn">↻ Refresh</button></div></header>
+    <div class="au-grid-4">
+     <div class="au-metric"><div class="au-metric-label">Equity <span class="au-metric-icon">▣</span></div><div class="au-metric-value">10,240.00</div><div class="au-metric-note">Illustrative only · account currency</div></div>
+     <div class="au-metric"><div class="au-metric-label">Balance <span class="au-metric-icon">∿</span></div><div class="au-metric-value">10,125.00</div><div class="au-metric-note">Illustrative only · account currency</div></div>
+     <div class="au-metric"><div class="au-metric-label">Daily P&amp;L <span class="au-metric-icon">↗</span></div><div class="au-metric-value au-positive">+240.00</div><div class="au-metric-note">Illustrative only</div></div>
+     <div class="au-metric"><div class="au-metric-label">Open positions <span class="au-metric-icon">▱</span></div><div class="au-metric-value">2</div><div class="au-metric-note">Illustrative only</div></div>
+    </div>
+    <div class="au-grid-hero">
+      <section class="au-card au-gate"><header class="au-card-head"><div><h2>Execution gate</h2></div><span class="au-tag au-tag-bad"><span class="au-dot"></span>Locked</span></header>
+       <div class="au-gate-status">Development lock</div><p class="au-gate-description">Execution release is locked for this profile. Only an authorized personal demo profile may become eligible.</p>
+       <dl class="au-grid-2" style="margin-top:18px;gap:9px"><div class="au-info-box"><dt class="au-muted">Master command</dt><dd>Pause requested</dd></div><div class="au-info-box"><dt class="au-muted">Bridge gate</dt><dd>Execution paused</dd></div></dl>
+       <div class="au-gate-controls"><button class="au-btn au-btn-primary" disabled>⏻ Request arm</button><button class="au-btn au-btn-danger">△ Emergency halt</button><span class="au-muted au-small">Release locked</span></div>
+      </section>
+      <section class="au-card"><header class="au-card-head"><div><h2>Risk snapshot</h2><p>Reported values and stored limits</p></div><button class="au-btn au-icon-btn">↗</button></header><dl class="au-detail-list">
+       <div class="au-detail-row"><dt>Open risk · reported</dt><dd>0.50%</dd></div><div class="au-detail-row"><dt>Drawdown · reported</dt><dd class="au-negative">1.25%</dd></div><div class="au-detail-row"><dt>Daily loss limit · stored</dt><dd>1.00%</dd></div><div class="au-detail-row"><dt>Reported spread · XAUUSD</dt><dd>300 pts</dd></div><div class="au-detail-row"><dt>Strategies enabled</dt><dd>3 / 3</dd></div></dl><p class="au-small au-muted" style="margin-top:10px">Stored risk settings are not yet validated as engine-enforced limits.</p>
+      </section>
+    </div>
+    <section class="au-card"><header class="au-card-head"><div><h2>Live setup radar</h2><p>Criteria reported by MT5 for the selected account. A detected setup is not an order authorization.</p></div><span class="au-tag au-tag-blue">Illustrative M5 snapshot</span></header><div class="au-stack">
+     <div class="au-tabs"><button class="au-tab" aria-pressed="true">XAUUSD</button><button class="au-tab">BTCUSD</button><button class="au-tab">EURUSD</button><button class="au-tab">NAS100</button></div>
+     <div class="au-grid-3"><div class="au-info-box au-row" style="justify-content:space-between"><span class="au-small au-muted">Session</span><span class="au-tag au-tag-good">Open</span></div><div class="au-info-box au-row" style="justify-content:space-between"><span class="au-small au-muted">Spread</span><span class="au-tag au-tag-good">Within limit</span></div><div class="au-info-box au-row" style="justify-content:space-between"><span class="au-small au-muted">News</span><span class="au-tag au-tag-bad">Locked</span></div></div>
+     <div class="au-grid-3">
+      <section class="au-strategy"><div class="au-strategy-title"><h3>Liquidity + FVG</h3><span class="au-tag au-tag-blue">Enabled</span></div><div class="au-strategy-state">M5 FVG detected · further confirmation unreported</div><div class="au-criterion"><span>✓ M15 bias</span><strong class="au-positive">BULLISH</strong></div><div class="au-criterion"><span>✓ M5 FVG</span><strong class="au-positive">BULLISH</strong></div><div class="au-criterion"><span>Zone</span><strong class="au-positive">2,675.00000 – 2,676.50000</strong></div><div class="au-criterion au-muted"><span>M1 confirmation</span><strong>Not reported</strong></div></section>
+      <section class="au-strategy"><div class="au-strategy-title"><h3>Break &amp; retest</h3><span class="au-tag au-tag-blue">Enabled</span></div><div class="au-strategy-state">Waiting for M5 retest</div><div class="au-criterion"><span>✓ H1 bias</span><strong class="au-positive">BULLISH</strong></div><div class="au-criterion"><span>✓ Structure break</span><strong class="au-positive">2,680.00000</strong></div><div class="au-criterion"><span>◷ Retest touch</span><strong class="au-muted">Waiting</strong></div></section>
+      <section class="au-strategy"><div class="au-strategy-title"><h3>Breaker block</h3><span class="au-tag">Off</span></div><div class="au-strategy-state">Strategy disabled</div><div class="au-criterion"><span>H4 bias</span><strong class="au-muted">NEUTRAL</strong></div><div class="au-criterion"><span>Breaker zone</span><strong class="au-muted">Not detected</strong></div><div class="au-criterion"><span>M15 reaction</span><strong class="au-muted">Waiting</strong></div></section>
+     </div>
+     <p class="au-small au-muted">Illustrative snapshot</p>
+    </div></section>
+    <div class="au-grid-hero"><section class="au-card"><header class="au-card-head"><div><h2>Recent trade records</h2><p>Latest records for the selected account</p></div><button class="au-btn">View journal ↗</button></header><div class="au-table-wrap"><table class="au-table"><thead><tr><th>Instrument</th><th>Strategy</th><th>Status</th><th class="au-numeric">Recorded P&amp;L</th></tr></thead><tbody><tr><td><strong>XAUUSD</strong><div class="au-muted au-small">LONG</div></td><td>Liquidity + FVG</td><td><span class="au-tag">Closed</span></td><td class="au-positive au-numeric">+120.00</td></tr><tr><td><strong>EURUSD</strong><div class="au-muted au-small">SHORT</div></td><td>Break &amp; retest</td><td><span class="au-tag">Closed</span></td><td class="au-negative au-numeric">-45.00</td></tr></tbody></table></div></section>
+    <section class="au-card"><header class="au-card-head"><div><h2>High-impact news</h2><p>Configured guard: five minutes before and after</p></div><span class="au-tag au-tag-bad">Entries locked</span></header><div class="au-info-box"><span class="au-stat-label">Calendar state</span><div class="au-row"><strong>Feed unavailable or stale</strong></div></div><p class="au-muted au-small" style="margin-top:14px">Waiting for a current calendar report.</p></section></div>
+  </div></main>
+  <footer class="au-footer"><span>Aureon · Design fixture</span><span>Static synthetic layout · No trading</span></footer>
+ </div>
+</div>
+<script>document.querySelector("#toggle").addEventListener("click",function(){document.documentElement.dataset.theme=document.documentElement.dataset.theme==="dark"?"light":"dark";});</script>
+</body></html>

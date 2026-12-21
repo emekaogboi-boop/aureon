@@ -1,80 +1,53 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { StrategyControlRow, TradeJournalRow, fetchBotTelemetry, updateStrategyEnabled } from "@/src/lib/supabase";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Radio, ArrowUpRight } from "lucide-react";
+import { type StrategyControlRow, type TradeJournalRow, fetchBotTelemetry, updateStrategyEnabled, selectedProfileId } from "@/src/lib/supabase";
 import StrategyControlsPanel from "@/src/components/StrategyControlsPanel";
 import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
-import { RefreshCw, ShieldCheck } from "lucide-react";
+import { ErrorBanner, PageHeader, RefreshButton, Tag } from "@/src/components/ui";
 
 export default function CommandCenterPage() {
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadData = useCallback(async () => {
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [label, setLabel] = useState("");
+  const sequence = useRef(0);
+  const profile = selectedProfileId();
+  const refresh = useCallback(async () => {
+    const run = ++sequence.current; setLoading(true);
     try {
-      setError(null);
-      const data = await fetchBotTelemetry();
-      setControls(data.controls);
-      setTrades(data.trades);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Telemetry unavailable");
-      setControls([]); setTrades([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-    const timer = setInterval(loadData, 15000);
-    return () => clearInterval(timer);
-  }, [loadData]);
-
-  const handleStrategyToggle = async (row: StrategyControlRow) => {
-    const next = !row.enabled;
-    setBusyId(row.strategy_id);
+      const data = await fetchBotTelemetry(profile);
+      if (run !== sequence.current) return;
+      setControls(data.controls); setTrades(data.trades); setLabel(data.account.label); setError("");
+    } catch (e) {
+      if (run !== sequence.current) return;
+      setError(e instanceof Error ? e.message : "Telemetry unavailable"); setControls([]); setTrades([]);
+    } finally { if (run === sequence.current) setLoading(false); }
+  }, [profile]);
+  useEffect(() => { refresh(); const timer = setInterval(refresh, 15000); return () => { ++sequence.current; clearInterval(timer); }; }, [refresh]);
+  async function toggle(row: StrategyControlRow) {
+    if (busyId || row.profile_id !== profile) return;
+    setBusyId(row.strategy_id); setNotice(""); setError(""); ++sequence.current;
     try {
-      await updateStrategyEnabled(row.strategy_id, next, row.profile_id);
-      setControls((prev) => prev.map((c) => (c.strategy_id === row.strategy_id ? { ...c, enabled: next } : c)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Strategy toggle failed");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-24 md:pb-12">
-      <div className="bg-[#0B1F3A] text-[#F8FAFC] px-4 py-5 shadow-sm">
-        <div className="mx-auto max-w-5xl flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-[#1D4ED8]" />
-              <h1 className="text-xl font-bold tracking-tight">Command Center</h1>
-            </div>
-            <p className="text-xs text-slate-300 mt-1 font-mono">
-              Strategy Controls &bull; News Guard &bull; Active Demo Instruments
-            </p>
-          </div>
-          <button onClick={loadData} aria-label="Refresh command center" className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#F8FAFC]">
-            <RefreshCw className={"h-4 w-4 " + (loading ? "animate-spin" : "")} />
-          </button>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-5xl px-4 pt-5 space-y-5">
-        {error && <div className="rounded-xl border border-[#DC2626]/30 bg-red-50 px-4 py-3 text-xs text-[#DC2626] font-mono">{error}</div>}
-        <StrategyControlsPanel
-          controls={controls}
-          trades={trades}
-          busyId={busyId}
-          onToggleStrategy={handleStrategyToggle}
-        />
-        <NewsAndInstrumentsPanel trades={trades} />
-      </div>
-    </div>
-  );
+      await updateStrategyEnabled(row.strategy_id, !row.enabled, profile);
+      setNotice("Strategy command saved for this account. Order readiness remains subject to the execution gate.");
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Strategy command not confirmed"); }
+    finally { setBusyId(null); }
+  }
+  return <div className="au-page">
+    <PageHeader title="Strategies & instruments" description={label ? "Selected account · " + label : "Selected account strategy commands"} actions={<>
+      <Tag tone="blue">{controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length + " enabled" : "Awaiting controls"}</Tag>
+      <Link href="/bot" className="au-btn"><Radio size={15} />Radar <ArrowUpRight size={13} /></Link><RefreshButton loading={loading} action={refresh} />
+    </>} />
+    <ErrorBanner message={error} />
+    {notice && <div role="status" className="au-notice">{notice}</div>}
+    <StrategyControlsPanel controls={controls} trades={trades} busyId={busyId} onToggleStrategy={toggle} />
+    <NewsAndInstrumentsPanel trades={trades} />
+  </div>;
 }

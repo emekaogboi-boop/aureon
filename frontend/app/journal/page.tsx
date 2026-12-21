@@ -1,128 +1,71 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { TradeJournalRow, fetchBotTelemetry } from "@/src/lib/supabase";
-import { Activity, BookOpen, RefreshCw } from "lucide-react";
-
-function explainTrade(t: TradeJournalRow) {
-  const [s, login] = t.strategy_id.split("@");
-  const name = s.includes("01") ? "FVG" : s.includes("02") ? "Break/Retest" : s.includes("03") ? "Breaker" : s;
-  const outcome = t.status === "OPEN" ? "Position open." : "Position closed. Recorded P&L: " + Number(t.pnl).toFixed(2) + ".";
-  return { acct: login ? "#" + login : t.profile_id, name, text: outcome + " Setup evidence and exit attribution not yet reconciled." };
-}
+import { Activity, BookOpen, TrendingUp, Layers, Target, ChevronDown } from "lucide-react";
+import { type TradeJournalRow, fetchBotTelemetry, selectedProfileId } from "@/src/lib/supabase";
+import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultClass, resultTone, strategyName, formatUtc } from "@/src/components/ui";
 
 export default function JournalPage() {
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
-  const [filterSym, setFilterSym] = useState<string>("ALL");
+  const [symbol, setSymbol] = useState("ALL");
+  const [outcome, setOutcome] = useState("ALL");
+  const [strategy, setStrategy] = useState("ALL");
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  const loadJournal = useCallback(async () => {
+  const sequence = useRef(0);
+  const profile = selectedProfileId();
+  const refresh = useCallback(async () => {
+    const run = ++sequence.current; setLoading(true);
     try {
-      const data = await fetchBotTelemetry();
-      setTrades(data.trades); setError("");
-    } catch (e) { setTrades([]); setError(e instanceof Error ? e.message : "Journal unavailable"); } finally {
-      setLoading(false);
-    }
-  }, []);
+      const data = await fetchBotTelemetry(profile);
+      if (run === sequence.current) { setTrades(data.trades); setError(""); }
+    } catch (e) {
+      if (run === sequence.current) { setTrades([]); setError(e instanceof Error ? e.message : "Journal unavailable"); }
+    } finally { if (run === sequence.current) setLoading(false); }
+  }, [profile]);
+  useEffect(() => { refresh(); const timer = setInterval(refresh, 20000); return () => { ++sequence.current; clearInterval(timer); }; }, [refresh]);
+  const symbols = [...new Set(trades.map(t => t.symbol))].sort();
+  const strategies = [...new Set(trades.map(t => t.strategy_id.split("@")[0]))].sort();
+  const filtered = trades.filter(t => (symbol === "ALL" || t.symbol === symbol) &&
+    (strategy === "ALL" || t.strategy_id.split("@")[0] === strategy) &&
+    (outcome === "ALL" || (outcome === "OPEN" ? t.status === "OPEN" : t.status === "CLOSED" && (outcome === "CLOSED" || (outcome === "WIN" ? Number(t.pnl) > 0 : outcome === "LOSS" ? Number(t.pnl) < 0 : Number(t.pnl) === 0)))));
+  const closed = filtered.filter(t => t.status === "CLOSED");
+  const net = closed.reduce((sum, t) => sum + Number(t.pnl), 0);
+  const wins = closed.filter(t => Number(t.pnl) > 0).length;
+  const winRate = closed.length ? wins / closed.length * 100 : null;
+  const netR = closed.length && closed.every(t => t.pnl_r != null && Number.isFinite(Number(t.pnl_r))) ? closed.reduce((sum, t) => sum + Number(t.pnl_r), 0) : null;
+  const detail = filtered.find(t => t.id === detailId);
 
-  useEffect(() => {
-    loadJournal();
-    const timer = setInterval(loadJournal, 20000);
-    return () => clearInterval(timer);
-  }, [loadJournal]);
-
-  const filtered = filterSym === "ALL" ? trades : trades.filter((t) => t.symbol.toUpperCase().startsWith(filterSym));
-  const netPnl = filtered.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
-  const netR = filtered.reduce((acc, t) => acc + Number(t.pnl_r || 0), 0);
-  const closed = filtered.filter((t) => t.status === "CLOSED");
-  const winRate = closed.length > 0 ? (closed.filter((t) => Number(t.pnl) > 0).length / closed.length) * 100 : 0;
-  const fmtUsd = (v: number) => (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
-
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-24 md:pb-12">
-      <div className="bg-[#0B1F3A] text-[#F8FAFC] px-4 py-5 shadow-sm">
-        <div className="mx-auto max-w-5xl flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <BookOpen className="h-5 w-5 text-[#1D4ED8]" />
-              <h1 className="text-xl font-bold tracking-tight">Trade Journal</h1>
-            </div>
-            <p className="text-xs text-slate-300 mt-1 font-mono">Account-scoped history · R estimates not reconciled</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link href="/autopsy" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white">
-              <Activity className="w-3.5 h-3.5" />
-              <span>Autopsy Log</span>
-            </Link>
-            <button onClick={loadJournal} aria-label="Refresh journal" className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-[#F8FAFC]">
-              <RefreshCw className={"h-4 w-4 " + (loading ? "animate-spin" : "")} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-5xl px-4 pt-5 space-y-5">
-        {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className="text-[11px] uppercase text-slate-500">Logged Trades</span>
-            <p className="font-mono font-bold text-lg mt-1">{filtered.length}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className="text-[11px] uppercase text-slate-500">Win Rate</span>
-            <p className="font-mono font-bold text-lg text-[#1D4ED8] mt-1">{winRate.toFixed(1)}%</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className="text-[11px] uppercase text-slate-500">Net P&amp;L</span>
-            <p className={`font-mono font-bold text-lg mt-1 ${netPnl >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{fmtUsd(netPnl)}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className="text-[11px] uppercase text-slate-500">Net R</span>
-            <p className={`font-mono font-bold text-lg mt-1 ${netR >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{netR >= 0 ? "+" : ""}{netR.toFixed(2)}R</p>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold uppercase tracking-wide">Executed Positions ({filtered.length})</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {["ALL", "XAUUSD", "BTCUSD", "EURUSD", "USTEC"].map((sym) => (
-                <button key={sym} type="button" onClick={() => setFilterSym(sym)} className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold ${filterSym === sym ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-[#64748B]"}`}>
-                  {sym}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filtered.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4">No executed trades recorded for {filterSym} yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {filtered.map((t) => { const info = explainTrade(t); return (
-                <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5 text-xs">
-                  <div>
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] text-white ${t.direction === "LONG" ? "bg-[#16A34A]" : "bg-[#DC2626]"}`}>{t.direction}</span>
-                      <span className="font-mono text-[#0B1F3A]">{t.symbol}</span>
-                      <span className="font-mono text-[#64748B]">{info.acct} &bull; {info.name}</span>
-                      {t.breakeven_armed && <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/10 text-[#1D4ED8] text-[10px] font-mono">BE</span>}
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      Entry {Number(t.entry_price).toFixed(2)} &rarr; {t.exit_price != null ? Number(t.exit_price).toFixed(2) : "TP " + Number(t.take_profit).toFixed(2)}</div><div className="text-[11px] text-slate-600 mt-1">{info.text}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono">
-                    <div className={`font-bold ${Number(t.pnl_r) >= 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{Number(t.pnl_r) >= 0 ? "+" : ""}{Number(t.pnl_r).toFixed(2)}R</div>
-                    <div className="text-[11px] text-slate-500">{fmtUsd(Number(t.pnl))}</div>
-                  </div>
-                </div>
-              ); })}
-            </div>
-          )}
-        </div>
-      </div>
+  return <div className="au-page">
+    <PageHeader title="Trade journal" description="Latest 25 trade records for the selected account · closed-trade metrics use the visible filter" actions={<>
+      <Link className="au-btn" href="/autopsy"><Activity size={16} />Decision log</Link>
+      <RefreshButton action={refresh} loading={loading} />
+    </>} />
+    <ErrorBanner message={error} />
+    <div className="au-grid-4">
+      <Metric label="Visible trades" value={error || loading && !trades.length ? "—" : number(filtered.length, 0)} icon={<Layers size={17} />} detail={closed.length + " closed"} />
+      <Metric label="Closed win rate" value={winRate == null ? "—" : number(winRate, 1) + "%"} icon={<Target size={17} />} detail={closed.length ? wins + " wins of " + closed.length : "No closed trades"} />
+      <Metric label="Closed P&L" value={closed.length ? signed(net) : "—"} tone={closed.length ? resultTone(net) : "neutral"} icon={<TrendingUp size={17} />} detail="Account currency · recent records" />
+      <Metric label="Estimated net R" value={netR != null ? signed(netR) + "R" : "—"} tone={resultTone(netR)} detail="Unreconciled R estimates" />
     </div>
-  );
+    <Panel title="Trade history" icon={<BookOpen size={17} />} actions={<Tag tone="blue">{filtered.length} visible</Tag>}>
+      <div className="au-toolbar" style={{ marginBottom: 16, display: "flex" }}>
+        <label className="au-field">Instrument<select className="au-input" value={symbol} onChange={e => { setSymbol(e.target.value); setDetailId(null); }}><option value="ALL">All instruments</option>{symbols.map(s => <option key={s}>{s}</option>)}</select></label>
+        <label className="au-field">Strategy<select className="au-input" value={strategy} onChange={e => { setStrategy(e.target.value); setDetailId(null); }}><option value="ALL">All strategies</option>{strategies.map(s => <option key={s} value={s}>{strategyName(s)}</option>)}</select></label>
+        <label className="au-field">Outcome<select className="au-input" value={outcome} onChange={e => { setOutcome(e.target.value); setDetailId(null); }}><option value="ALL">All outcomes</option><option value="OPEN">Open</option><option value="CLOSED">Closed</option><option value="WIN">Wins</option><option value="LOSS">Losses</option><option value="FLAT">Breakeven</option></select></label>
+        <button type="button" className="au-btn" style={{ alignSelf: "end" }} onClick={() => { setSymbol("ALL"); setStrategy("ALL"); setOutcome("ALL"); setDetailId(null); }}>Reset filters</button>
+      </div>
+      {filtered.length === 0 ? <Empty title={loading ? "Loading journal" : "No matching trade records"} description={error ? "The journal could not be loaded." : "Trade records appear here after the verified demo bridge reports them."} /> :
+      <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Opened UTC</th><th>Instrument</th><th>Strategy</th><th>Position</th><th className="au-numeric">P&L</th><th className="au-numeric">Est. R</th><th>Details</th></tr></thead><tbody>
+        {filtered.map(t => <tr key={t.id}><td className="au-small au-mono" style={{whiteSpace:"nowrap"}}>{formatUtc(t.opened_at_utc)}</td><td><strong>{t.symbol}</strong><div className="au-muted au-small">{t.direction}</div></td><td>{strategyName(t.strategy_id)}</td><td><Tag tone={t.status === "OPEN" ? "blue" : "neutral"}>{t.status}</Tag></td>
+          <td className={"au-numeric " + resultClass(t.pnl)}>{signed(t.pnl)}</td><td className={"au-numeric " + resultClass(t.pnl_r)}>{t.pnl_r == null ? "—" : signed(t.pnl_r) + "R"}</td><td><button className="au-btn au-icon-btn" aria-label={"View trade " + (t.ticket ?? t.id)} aria-expanded={detailId === t.id} onClick={() => setDetailId(detailId === t.id ? null : t.id)}><ChevronDown size={16} /></button></td></tr>)}
+      </tbody></table></div>}
+      {detail && <section className="au-info-box au-stack" style={{ marginTop: 15 }}><div className="au-row" style={{ justifyContent: "space-between" }}><h3 style={{fontWeight:650}}>{detail.symbol} · {strategyName(detail.strategy_id)}</h3><button className="au-btn" onClick={() => setDetailId(null)}>Close details</button></div>
+        <dl className="au-grid-3"><div><dt>Ticket</dt><dd>{detail.ticket ?? "—"}</dd></div><div><dt>Entry</dt><dd>{number(detail.entry_price, 5)}</dd></div><div><dt>Exit</dt><dd>{number(detail.exit_price, 5)}</dd></div><div><dt>Stop loss</dt><dd>{number(detail.stop_loss, 5)}</dd></div><div><dt>Take profit</dt><dd>{number(detail.take_profit, 5)}</dd></div><div><dt>Lots</dt><dd>{number(detail.lots)}</dd></div></dl>
+        <p className="au-small au-muted">Setup evidence and win/loss attribution are not yet reconciled. No unsupported explanation is inferred from the result.</p>
+      </section>}
+    </Panel>
+  </div>;
 }

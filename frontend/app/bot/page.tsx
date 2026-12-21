@@ -1,172 +1,133 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { AccountProfile, BotStatusRow, GateState, StrategyControlRow, selectedProfileId as getSelectedProfileId, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Wallet, ChartNoAxesCombined, TrendingUp, Layers, ShieldCheck, Power, AlertOctagon, ArrowUpRight, Clock3, Lock } from "lucide-react";
+import { type AccountProfile, type BotStatusRow, type GateState, type StrategyControlRow, type TradeJournalRow, selectedProfileId, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
+import { heartbeat, releaseEligible as isReleaseEligible, reportedGate } from "@/src/lib/workspace-state.mjs";
 import LiveSetupRadarPanel from "@/src/components/LiveSetupRadarPanel";
-import { AlertOctagon, Power, RefreshCw } from "lucide-react";
+import { NewsGuardPanel } from "@/src/components/NewsAndInstrumentsPanel";
+import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultTone, resultClass, strategyName, formatUtc, type Tone } from "@/src/components/ui";
 
-const GATE_META: Record<GateState, { label: string; desc: string; badge: string }> = {
-  ARMED: { label: "ARMED - CONCURRENT", desc: "Bridge reports armed; actual execution requires the verified MT5 lease and local gate", badge: "bg-[#1D4ED8] text-white" },
-  PAUSED: { label: "PAUSED", desc: "Master gate disarmed; new entries blocked", badge: "bg-[#64748B] text-white" },
-  EMERGENCY_STOP: { label: "EMERGENCY STOP", desc: "Master halt requested for this account; broker position closure is not confirmed", badge: "bg-[#DC2626] text-white" },
-  DAILY_LOSS_HALT: { label: "DAILY LOSS HALT", desc: "Daily loss circuit breaker reached", badge: "bg-[#DC2626] text-white" },
-  MAX_DD_HALT: { label: "MAX DD HALT", desc: "Maximum drawdown circuit breaker reached", badge: "bg-[#DC2626] text-white" },
-  STALE_FEED: { label: "STALE FEED", desc: "Heartbeat > 45s old; verify MT5 terminal & bridge", badge: "bg-[#DC2626] text-white" },
+const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> = {
+  ARMED: { title: "Bridge reports armed", text: "Orders still require a valid MT5 lease, account identity and local execution permission.", tone: "good" },
+  PAUSED: { title: "Execution paused", text: "The master gate is paused. New entries require a fresh verified authorization.", tone: "neutral" },
+  EMERGENCY_STOP: { title: "Halt requested", text: "New entries are halted. This does not confirm a broker position closure.", tone: "bad" },
+  DAILY_LOSS_HALT: { title: "Daily loss halt", text: "The bridge reports a daily loss circuit breaker.", tone: "bad" },
+  MAX_DD_HALT: { title: "Drawdown halt", text: "The bridge reports a drawdown circuit breaker.", tone: "bad" },
+  STALE_FEED: { title: "Telemetry stale", text: "No fresh MT5 heartbeat. Do not assume the execution gate is ready.", tone: "bad" },
 };
 
-export default function HomeLiveRadarPage() {
+export default function ExecutionOverview() {
   const [status, setStatus] = useState<BotStatusRow | null>(null);
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [emergencyArmed, setEmergencyArmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [requested, setRequested] = useState(false);
-  const selectedProfileId = getSelectedProfileId();
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [confirmHalt, setConfirmHalt] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const sequence = useRef(0);
+  const profileId = selectedProfileId();
+  const [now, setNow] = useState(() => Date.now());
 
-  const loadTelemetry = useCallback(async () => {
+  const refresh = useCallback(async () => {
+    const run = ++sequence.current;
+    setLoading(true);
     try {
-      setError(null);
-      const data = await fetchBotTelemetry(selectedProfileId);
-      setStatus(data.status);
-      setAccount(data.account);
-      setRequested(data.master_requested);
-      setControls(data.controls);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Telemetry connection unavailable");
-      setStatus(null); setControls([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedProfileId]);
+      const data = await fetchBotTelemetry(profileId);
+      if (run !== sequence.current) return;
+      setStatus(data.status); setControls(data.controls); setTrades(data.trades);
+      setAccount(data.account); setRequested(data.master_requested); setError("");
+    } catch (e) {
+      if (run !== sequence.current) return;
+      setError(e instanceof Error ? e.message : "Telemetry unavailable");
+      setStatus(null); setControls([]); setTrades([]);
+    } finally { if (run === sequence.current) setLoading(false); }
+  }, [profileId]);
 
   useEffect(() => {
-    loadTelemetry();
-    const timer = setInterval(loadTelemetry, 15000);
-    return () => clearInterval(timer);
-  }, [loadTelemetry]);
+    refresh(); const poll = setInterval(refresh, 15000); const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { ++sequence.current; clearInterval(poll); clearInterval(clock); };
+  }, [refresh]);
 
-  const handleMasterToggle = async () => {
-    if (!account) return;
-    const next = !requested;
-    setBusyId("MASTER");
+  const { fresh, age } = heartbeat(status, now);
+  const releaseEligible = isReleaseEligible(account);
+  const gate = reportedGate(status, account, requested, now) as GateState;
+  const meta = gateMeta[gate] ?? gateMeta.PAUSED;
+  const canArm = Boolean(account && releaseEligible && fresh && !error && !loading);
+  const metricsNote = status ? fresh ? "Latest bridge report" : "Last report · stale" : "Awaiting MT5 report";
+
+  async function command(halt = false) {
+    if (!account || busy || (!halt && !requested && !canArm)) return;
+    const next = halt ? false : !requested;
+    setBusy(true); setNotice(""); setError(""); ++sequence.current;
     try {
-      await updateMasterAlgoEnabled(next, selectedProfileId);
-      setRequested(next);
-      await loadTelemetry();
-      if (next) setEmergencyArmed(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Master toggle failed");
-    } finally {
-      setBusyId(null);
-    }
-  };
+      if (halt) await triggerEmergencyStop(profileId);
+      else await updateMasterAlgoEnabled(next, profileId);
+      setRequested(next); setConfirmHalt(false);
+      setNotice(next ? "Arm request saved. Waiting for MT5 confirmation." : "Master pause saved for this account. Broker positions are not confirmed closed.");
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Command not confirmed"); }
+    finally { setBusy(false); }
+  }
+  const risk = status?.open_risk_pct;
+  const recent = trades.slice(0, 5);
 
-  const handleEmergencyStop = async () => {
-    if (!emergencyArmed) { setEmergencyArmed(true); return; }
-    setBusyId("ESTOP");
-    try {
-      await triggerEmergencyStop(selectedProfileId);
-      setRequested(false);
-      await loadTelemetry();
-      setEmergencyArmed(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Emergency stop failed");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const fmtUsd = (v: number) => (v >= 0 ? "+$" : "-$") + Math.abs(v).toFixed(2);
-  const heartbeatAgeSec = status?.last_heartbeat_utc ? Math.max(0, Math.floor((Date.now() - new Date(status.last_heartbeat_utc).getTime()) / 1000)) : 0;
-
-  const deriveGate = (): GateState => {
-    if (!status) return "PAUSED";
-    if (heartbeatAgeSec > 45) return "STALE_FEED";
-    if (!requested) return "PAUSED";
-    return status.gate_state ?? "PAUSED";
-  };
-
-  const gate = deriveGate();
-  const gateInfo = GATE_META[gate];
-  const equity = Number(status?.equity ?? 0);
-  const dailyLimitPct = account?.daily_loss_pct;
-  const spreadPts = status?.spread_points ?? 0;
-  const enabledCaps = controls.filter((c) => c.enabled).map((c) => c.max_spread_points);
-  const activeMaxSpread = enabledCaps.length > 0 ? Math.min(...enabledCaps) : 500;
-  const spreadOk = Boolean(status && spreadPts <= activeMaxSpread);
-
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0B1F3A] pb-12">
-      <div className="bg-white border-b border-slate-200 px-4 py-3.5">
-        <div className="mx-auto max-w-4xl flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className={"w-2 h-2 rounded-full shrink-0 " + (status && heartbeatAgeSec <= 45 ? "bg-[#16A34A]" : "bg-[#DC2626]")} />
-              <h1 className="text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] truncate">Execution &amp; Radar Telemetry</h1>
-            </div>
-            <p className="text-[11px] text-[#64748B] mt-0.5 font-mono truncate">
-              MT5 #{account?.mt5_login ?? "—"} &bull; {status ? "Synced " + heartbeatAgeSec + "s ago" : "Awaiting verified telemetry"}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button onClick={loadTelemetry} aria-label="Refresh telemetry" className="p-2 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 text-[#0B1F3A]">
-              <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-4xl px-4 pt-5 space-y-5">
-        {account && <p className="text-xs font-semibold text-slate-600">{account.label} · {account.category.replaceAll("_", " ")}</p>}
-        {error && <div className="rounded-xl border border-[#DC2626]/30 bg-red-50 px-4 py-3 text-xs text-[#DC2626] font-mono">{error}</div>}
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase text-slate-500">Master Execution Gate</span><span className={"px-2 py-0.5 rounded text-[11px] font-mono font-bold " + gateInfo.badge}>{gateInfo.label}</span></div>
-              <div className="text-xs text-slate-600 mt-1">{gateInfo.desc}</div>
-            </div>
-            <div className="w-full sm:w-auto grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1.5">
-              <button
-                onClick={handleMasterToggle}
-                disabled={busyId !== null || !account || (!requested && (!status || !account.entry_release_enabled || account.category !== "PERSONAL_DEMO"))}
-                className={"w-full justify-center px-3.5 py-2 rounded-lg text-xs font-bold tracking-wide transition-all shadow-sm flex items-center gap-2 " + (requested ? "bg-[#0B1F3A] text-white hover:bg-slate-800 border border-slate-700" : "bg-[#1D4ED8] text-white hover:bg-blue-700")}
-              >
-                <span className={"w-2 h-2 rounded-full shrink-0 " + (requested ? "bg-[#16A34A] animate-pulse" : "bg-slate-400")} />
-                <Power className="h-3.5 w-3.5 shrink-0" />
-                <span>{requested ? "DISARM GATE" : "ARM GATE"}</span>
-              </button>
-              <button
-                onClick={handleEmergencyStop}
-                disabled={busyId !== null || !account}
-                onBlur={() => setEmergencyArmed(false)}
-                className={"w-full justify-center px-3.5 py-2 rounded-lg text-xs font-mono font-bold tracking-wider transition-all flex items-center gap-1.5 border " + (emergencyArmed ? "bg-[#DC2626] text-white border-[#DC2626] shadow-md animate-pulse" : "bg-red-50 text-[#DC2626] border-[#DC2626]/30 hover:bg-[#DC2626] hover:text-white")}
-              >
-                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                <span>{emergencyArmed ? "CONFIRM HALT" : "E-STOP"}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100">
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Equity</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">{status ? "$" + equity.toFixed(2) : "—"}</div></div>
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Daily P&amp;L</div><div className={"font-mono font-bold text-sm sm:text-base mt-0.5 " + ((status?.daily_pnl ?? 0) >= 0 ? "text-[#16A34A]" : "text-[#DC2626]")}>{status ? fmtUsd(status.daily_pnl) : "—"}</div></div>
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Stored Daily Limit</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">{dailyLimitPct == null ? "—" : Number(dailyLimitPct).toFixed(2) + "%"}</div></div>
-            <div className="rounded-lg bg-[#F8FAFC] border border-slate-100 px-2.5 py-2 text-center"><div className="text-[10px] uppercase tracking-wider text-slate-500">Open Risk / DD</div><div className="font-mono font-bold text-sm sm:text-base mt-0.5">{status ? (status.open_risk_pct ?? 0).toFixed(2) + "% / " + status.drawdown_pct.toFixed(2) + "%" : "—"}</div></div>
-          </div>
-
-          <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 flex items-center justify-between text-xs font-mono">
-            <div><span className="text-slate-500">Spread:</span> <span className="font-bold text-[#0B1F3A]">{status ? spreadPts + " pts" : "—"}</span></div>
-            <div className="flex items-center gap-2"><span className="text-slate-500">Max {activeMaxSpread} pts</span><span className={"px-2 py-0.5 rounded text-[10px] font-bold " + (spreadOk ? "bg-[#16A34A]/15 text-[#16A34A]" : "bg-[#DC2626]/15 text-[#DC2626]")}>{spreadOk ? "SPREAD OK" : "SPREAD BLOCKED"}</span></div>
-          </div>
-        </div>
-
-        <LiveSetupRadarPanel profileId={selectedProfileId} />
-      </div>
+  return <div className="au-page">
+    <PageHeader title="Execution overview" description={account ? account.label + " · " + account.mt5_server + " · MT5 #" + account.mt5_login : "Selected account telemetry"} actions={<>
+      <Tag tone={fresh ? "good" : status ? "bad" : "neutral"} dot>{fresh ? "Bridge synced · " + age + "s" : status ? "Stale report" : "Awaiting bridge"}</Tag>
+      <RefreshButton action={refresh} loading={loading} />
+    </>} />
+    <ErrorBanner message={error} />
+    <div className="au-grid-4" aria-label="Account snapshot">
+      <Metric label="Equity" value={number(status?.equity)} icon={<Wallet size={17} />} detail={metricsNote + " · account currency"} />
+      <Metric label="Balance" value={number(status?.balance)} icon={<ChartNoAxesCombined size={17} />} detail={metricsNote + " · account currency"} />
+      <Metric label="Daily P&L" value={signed(status?.daily_pnl)} icon={<TrendingUp size={17} />} tone={resultTone(status?.daily_pnl)} detail={status?.daily_pnl_pct != null ? signed(status.daily_pnl_pct) + "% · " + metricsNote : metricsNote} />
+      <Metric label="Open positions" value={number(status?.open_positions, 0)} icon={<Layers size={17} />} detail={metricsNote} />
     </div>
-  );
+    <div className="au-grid-hero">
+      <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className="au-gate" actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
+        <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Development lock" : meta.title}</div>
+        <p className="au-gate-description">{!releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
+        <dl className="au-grid-2" style={{ marginTop: 18, gap: 9 }}>
+          <div className="au-info-box"><dt className="au-muted">Master command</dt><dd>{account ? requested ? "Arm requested" : "Pause requested" : "—"}</dd></div>
+          <div className="au-info-box"><dt className="au-muted">Bridge gate</dt><dd>{status ? meta.title : "Awaiting heartbeat"}</dd></div>
+        </dl>
+        <div className="au-gate-controls">
+          <button className="au-btn au-btn-primary" disabled={busy || !account || (!requested && !canArm)} onClick={() => command()}><Power size={16} />{requested ? "Pause entries" : "Request arm"}</button>
+          <button className="au-btn au-btn-danger" disabled={busy || !account} onClick={() => setConfirmHalt(v => !v)}><AlertOctagon size={16} />Emergency halt</button>
+          {!releaseEligible && <span className="au-muted au-small au-row"><Lock size={13} />Release locked</span>}
+        </div>
+        {confirmHalt && <div className="au-info-box au-stack" style={{ marginTop: 12 }}>
+          <p className="au-small">Halt new entries on the selected account? This does not close or verify existing positions.</p>
+          <div className="au-actions"><button className="au-btn au-btn-solid-danger" disabled={busy} onClick={() => command(true)}>Confirm halt</button><button className="au-btn" onClick={() => setConfirmHalt(false)} disabled={busy}>Cancel</button></div>
+        </div>}
+        {notice && <p role="status" className="au-small" style={{ marginTop: 12, color: "#e6f0ff" }}>{notice}</p>}
+      </Panel>
+      <Panel title="Risk snapshot" description="Reported values and stored limits" actions={<Link className="au-btn au-icon-btn" aria-label="View account risk" title="View account risk" href="/settings"><ArrowUpRight size={16} /></Link>}>
+        <dl className="au-detail-list">
+          <div className="au-detail-row"><dt>Open risk · reported</dt><dd>{risk != null ? number(risk) + "%" : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Drawdown · reported</dt><dd className={status && status.drawdown_pct > 0 ? "au-negative" : ""}>{status ? number(status.drawdown_pct) + "%" : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Daily loss limit · stored</dt><dd>{account ? number(account.daily_loss_pct) + "%" : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Reported spread {status?.symbol ? "· " + status.symbol : ""}</dt><dd>{status ? number(status.spread_points, 0) + " pts" : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Strategies enabled</dt><dd>{controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length : "—"}</dd></div>
+        </dl>
+        <p className="au-small au-muted" style={{ marginTop: 10 }}>Stored risk settings are not yet validated as engine-enforced limits.</p>
+      </Panel>
+    </div>
+    <LiveSetupRadarPanel profileId={profileId} />
+    <div className="au-grid-hero">
+      <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description="Latest records for the selected account">
+        {!recent.length ? <Empty title={loading ? "Loading trades" : "No recent trades"} description={error ? "Trade history could not be loaded." : "Executed positions appear after the bridge records them."} /> :
+          <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Instrument</th><th>Strategy</th><th>Status</th><th className="au-numeric">Recorded P&L</th></tr></thead><tbody>
+            {recent.map(t => <tr key={t.id}><td><strong>{t.symbol}</strong><div className="au-muted au-small">{t.direction}</div></td><td>{strategyName(t.strategy_id)}</td><td><Tag tone={t.status === "OPEN" ? "blue" : "neutral"}>{t.status === "OPEN" ? "Open" : "Closed"}</Tag></td><td className={"au-numeric " + resultClass(t.pnl)}>{signed(t.pnl)}</td></tr>)}
+          </tbody></table></div>}
+      </Panel>
+      <NewsGuardPanel profileId={profileId} />
+    </div>
+    {status && <p className="au-row au-small au-muted"><Clock3 size={14} />Last reported: {formatUtc(status.last_heartbeat_utc)}</p>}
+  </div>;
 }
-
-
