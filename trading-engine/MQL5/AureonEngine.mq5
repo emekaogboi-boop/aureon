@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.60"
+#property version   "2.61"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -71,7 +71,7 @@ CFVGManager *g_fvgManager=NULL; CRiskManager *g_riskStrat01=NULL; CRiskManager *
 CRiskManager *g_riskStrat03=NULL; CExecutionEngine *g_executionEngine=NULL; CSafetyController *g_safetyController=NULL;
 CBreakRetest *g_breakRetest=NULL; CBreakerBlock *g_breakerBlock=NULL; CNewsGuard *g_newsGuard=NULL; CSetupRadar *g_setupRadar=NULL; CTrade g_posModTrade;
 
-int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
+datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0; int g_currentDay=-1;
 bool g_bridgeAlgoEnabled=false, g_bridgeS1=false, g_bridgeS2=false, g_bridgeS3=false;
 bool g_bridgeNewsBlocked=true, g_bridgeNewsFlatten=false, g_bridgeLeaseValid=false;
@@ -206,9 +206,15 @@ void ManageBreakEven(string sym, double bid, double ask)
 
 void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, string bias)
 {
-   if(g_autopsyFileHandle==INVALID_HANDLE || g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
-   FileWriteString(g_autopsyFileHandle,StringFormat("{\"profile_id\":\"%s\",\"account_login\":%I64d,\"account_server\":\"%s\",\"symbol\":\"%s\",\"timestamp\":\"%s\",\"strategy\":\"%s\",\"event\":\"%s\",\"spread\":%d,\"bias\":\"%s\"}\n",InpExpectedProfileId,InpExpectedAccountLogin,InpExpectedAccountServer,g_activeSymbol,TimeToString(utcNow,TIME_DATE|TIME_SECONDS),stratId,ev,spreadPts,bias));
-   FileFlush(g_autopsyFileHandle);
+   if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   // Exclusive writer, short-lived handle. Never truncate prior diagnostic records at init.
+   ResetLastError();
+   int handle=FileOpen("aureon_autopsy.jsonl",FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
+   if(handle==INVALID_HANDLE) { PrintFormat("Aureon autopsy append unavailable: %d",GetLastError()); return; }
+   if(!FileSeek(handle,0,SEEK_END)) { PrintFormat("Aureon autopsy seek failed: %d",GetLastError()); FileClose(handle); return; }
+   uint written=FileWriteString(handle,StringFormat("{\"profile_id\":\"%s\",\"account_login\":%I64d,\"account_server\":\"%s\",\"symbol\":\"%s\",\"timestamp\":\"%s\",\"strategy\":\"%s\",\"event\":\"%s\",\"spread\":%d,\"bias\":\"%s\"}\n",InpExpectedProfileId,InpExpectedAccountLogin,InpExpectedAccountServer,g_activeSymbol,TimeToString(utcNow,TIME_DATE|TIME_SECONDS),stratId,ev,spreadPts,bias));
+   if(written==0) PrintFormat("Aureon autopsy append failed: %d",GetLastError());
+   FileFlush(handle); FileClose(handle);
 }
 
 string BiasIntToStr(int b) { return (b==1) ? "BULLISH" : ((b==-1) ? "BEARISH" : "NEUTRAL"); }
@@ -362,7 +368,7 @@ int OnInit()
       InpTargetRR<=0 || InpMaxOpenRiskPct<=0 || InpMaxOpenRiskPct>100 || InpMaxTradesPerDay<1 ||
       InpConsecutiveLoss<1 || InpMaxTickAgeSec<=0 || GetActiveRiskPct()<=0 || GetActiveRiskPct()>InpMaxOpenRiskPct ||
       GetActiveDailyLossPct()<=0 || GetActiveDailyLossPct()>100) return INIT_PARAMETERS_INCORRECT;
-   PrintFormat("Initializing Aureon v2.60 validation engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
+   PrintFormat("Initializing Aureon v2.61 validation engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
    g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
@@ -378,7 +384,6 @@ int OnInit()
    RefreshBridgeGateState();
    EventSetTimer(1);
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
-   g_autopsyFileHandle=FileOpen("aureon_autopsy.jsonl",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    ZeroMemory(g_fvgSetup); g_fvgSetup.stage="Waiting for first fresh quote and closed bars";
    g_fvgManager.Trace(g_fvgSetup,TimeGMT(),g_trace1);
    g_trace2.Reset(0,"Waiting for first closed M5 cycle"); g_trace3.Reset(0,"Waiting for first closed M5 cycle");
@@ -390,7 +395,6 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   if(g_autopsyFileHandle!=INVALID_HANDLE) FileClose(g_autopsyFileHandle);
    delete g_marketData; delete g_marketStructure; delete g_fvgManager;
    delete g_riskStrat01; delete g_riskStrat02; delete g_riskStrat03;
    if(g_setupRadar!=NULL) { g_setupRadar.ClearObjects(); delete g_setupRadar; g_setupRadar=NULL; }
