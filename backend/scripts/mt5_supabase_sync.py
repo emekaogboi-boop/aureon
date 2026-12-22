@@ -14,6 +14,8 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 from backend.app.news.calendar_provider import evaluate_news_state
+from backend.scripts.journal_reconcile import JournalSync
+JOURNAL_SYNC = JournalSync()
 from backend.scripts.demo_gate import GATE_TTL_SECONDS, atomic_write, gate_line, master_enabled, strategy_flags, verify_demo_account
 
 try:
@@ -327,7 +329,6 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     if all_positions is not None:
         open_positions = sum(1 for p in all_positions if int(p.magic) == MAGIC_NUMBER)
 
-    deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
     news_state = evaluate_news_state(now_utc)
     # Recheck the live terminal binding after external calls, before issuing a lease.
     refreshed = mt5.account_info()
@@ -342,61 +343,6 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                     and news_state.get("in_blackout") is False
                     and any(strategy_flags(remote_controls))
                     and 0 <= int(time.time()) - issued_epoch <= GATE_TTL_SECONDS)
-
-    for p in positions:
-        if int(p.magic) != MAGIC_NUMBER:
-            continue
-        direction = "LONG" if int(p.type) == mt5.POSITION_TYPE_BUY else "SHORT"
-        be_armed = (direction == "LONG" and p.sl >= p.price_open) or (direction == "SHORT" and 0 < p.sl <= p.price_open)
-        trade_row = {
-            "profile_id": PROFILE_ID,
-            "ticket": int(p.ticket),
-            "strategy_id": f"{strategy_from_comment(p.comment)}@{account_login}",
-            "symbol": str(p.symbol),
-            "execution_mode": "DEMO",
-            "direction": direction,
-            "lots": round(float(p.volume), 2),
-            "entry_price": round(float(p.price_open), 5),
-            "stop_loss": round(float(p.sl), 5),
-            "take_profit": round(float(p.tp), 5),
-            "pnl": round(float(p.profit), 2),
-            "breakeven_armed": bool(be_armed),
-            "status": "OPEN",
-            "opened_at_utc": datetime.fromtimestamp(int(p.time), tz=timezone.utc).isoformat(),
-        }
-        supabase_request("POST", "trades?on_conflict=profile_id,ticket", [trade_row], prefer="resolution=merge-duplicates,return=minimal")
-
-    in_by_pos = {int(x.position_id): x for x in deals if int(getattr(x, "entry", -1)) == mt5.DEAL_ENTRY_IN}
-    risk_pct_cfg = float(((acct_check or {}).get("active_profile") or {}).get("risk_pct", 0.10 if "prop" in PROFILE_ID.lower() else 1.0) or 1.0)
-    risk_usd_est = max(1.0, equity * (risk_pct_cfg / 100.0))
-    for d in deals:
-        if int(d.magic) != MAGIC_NUMBER or int(d.entry) != mt5.DEAL_ENTRY_OUT:
-            continue
-        in_deal = in_by_pos.get(int(d.position_id))
-        open_px = round(float(in_deal.price), 5) if in_deal is not None else round(float(d.price), 5)
-        close_px = round(float(d.price), 5)
-        deal_sym = str(getattr(d, "symbol", "") or (getattr(in_deal, "symbol", "") if in_deal is not None else "") or SYMBOL)
-        net_pnl = round(float(d.profit) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "commission", 0.0)), 2)
-        closed_row = {
-            "profile_id": PROFILE_ID,
-            "ticket": int(d.position_id),
-            "strategy_id": f"{strategy_from_comment(in_deal.comment if in_deal is not None and in_deal.comment else d.comment)}@{account_login}",
-            "symbol": deal_sym,
-            "execution_mode": "DEMO",
-            "direction": "SHORT" if int(d.type) == mt5.DEAL_TYPE_BUY else "LONG",
-            "lots": round(float(d.volume), 2),
-            "entry_price": open_px,
-            "stop_loss": 0.0,
-            "take_profit": 0.0,
-            "exit_price": close_px,
-            "pnl": net_pnl,
-            "pnl_r": round(net_pnl / risk_usd_est, 2),
-            "status": "CLOSED",
-            "closed_at_utc": datetime.fromtimestamp(int(d.time), tz=timezone.utc).isoformat(),
-        }
-        if in_deal is not None:
-            closed_row["opened_at_utc"] = datetime.fromtimestamp(int(in_deal.time), tz=timezone.utc).isoformat()
-        supabase_request("POST", "trades?on_conflict=profile_id,ticket", [closed_row], prefer="resolution=merge-duplicates,return=minimal")
 
     if day_start_equity <= 0.0:
         day_start_equity = equity
@@ -433,6 +379,26 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason")}, now_utc)
     publish_profile_state("NEWS", news_state, now_utc)
     relay_setup_radar_files(files_dir, datetime.now(timezone.utc), acct_check)
+    # Legacy trades are retained as an archive; never write fabricated R or partial closes.
+    try:
+        JOURNAL_SYNC.run(mt5, supabase_request, files_dir,
+                         {"profile_id": PROFILE_ID, "account_login": account_login, "account_server": account_server},
+                         MAGIC_NUMBER, str(getattr(acct, "currency", "") or ""), now_utc)
+    except Exception as exc:
+        # A missing staging migration must not break heartbeat/radar delivery. No entry release.
+        print(f"Journal sync unavailable: {type(exc).__name__}")
+        try:
+            check=mt5.account_info()
+            if check is not None and int(check.login)==account_login and check.server==account_server and check.trade_mode==0:
+                supabase_request("POST","aureon_journal_sync?on_conflict=profile_id",[{
+                    "profile_id":PROFILE_ID,"account_login":account_login,"account_server":account_server,
+                    "status":"ERROR","currency":str(getattr(acct,"currency","") or ""),
+                    "history_from_utc":(now_utc-timedelta(days=90)).isoformat(),"history_through_utc":None,
+                    "updated_at_utc":now_utc.isoformat(),"pending":0,"incomplete":0,
+                    "message":"Journal reconciliation unavailable; retrying"}],
+                    prefer="resolution=merge-duplicates,return=minimal")
+        except Exception:
+            pass
     if files_dir is not None:
         autopsy_path = files_dir / "aureon_autopsy.jsonl"
         if autopsy_path.exists():
@@ -460,6 +426,28 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
             if events:
                 supabase_request("POST", "autopsy_events", events)
 
+    # Compatibility: keep the older decision log flowing, separate from verified journal evidence.
+    autopsy_path=files_dir / "aureon_autopsy.jsonl"
+    if autopsy_path.exists():
+        try:
+            with autopsy_path.open("rb") as f:
+                if autopsy_offset > autopsy_path.stat().st_size: autopsy_offset=0
+                f.seek(autopsy_offset)
+                events=[]
+                next_offset=autopsy_offset
+                for _ in range(50):
+                    raw=f.readline(65537)
+                    if not raw or not raw.endswith(b"\n"): break
+                    next_offset=f.tell()
+                    try: item=json.loads(raw.decode("utf-8-sig"))
+                    except (UnicodeError,ValueError): continue
+                    if telemetry_identity_matches(item,acct_check):
+                        events.append({"profile_id":PROFILE_ID,"strategy_id":item.get("strategy","PORTFOLIO_ALL"),
+                            "event_type":item.get("event","tick_evaluated"),"bias":item.get("bias","NEUTRAL"),
+                            "spread_points":int(item.get("spread",spread_points)),"reason":item.get("event",""),"metadata":item})
+                if events: supabase_request("POST","autopsy_events",events)
+                autopsy_offset=next_offset
+        except (OSError,ValueError,RuntimeError): pass
     return peak_equity, day_start_equity, current_day, autopsy_offset
 
 

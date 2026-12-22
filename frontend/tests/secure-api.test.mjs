@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { sessionGET, sessionPOST, sessionDELETE, telemetryGET, commandPATCH, radarGET, newsGET, profilesPOST, autopsyGET } from "../src/lib/secure-api.mjs";
+import { sessionGET, sessionPOST, sessionDELETE, telemetryGET, commandPATCH, radarGET, newsGET, profilesPOST, autopsyGET, journalGET } from "../src/lib/secure-api.mjs";
 
 const root = "https://aureon.test";
 const token = "aaa.bbb.ccc";
@@ -38,7 +38,7 @@ afterEach(() => { globalThis.fetch = priorFetch; });
 
 test("anonymous requests cannot reach private DB", async () => {
   const calls = mock();
-  for (const fn of [sessionGET, telemetryGET, newsGET, radarGET, autopsyGET]) {
+  for (const fn of [sessionGET, telemetryGET, newsGET, radarGET, autopsyGET, journalGET]) {
     assert.equal((await fn(request("/api?profile_id=demo-a", "GET", undefined, false))).status, 401);
   }
   assert.equal(calls.length, 0);
@@ -130,4 +130,33 @@ test("legacy public env and privileged API key cannot enable secure routes", asy
     assert.equal((await sessionGET(request("/api"))).status, 503);
     assert.equal(calls.length, 0);
   } finally { process.env.AUREON_SECURE_SUPABASE_ANON_KEY = previous; delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY; }
+});
+
+
+test("journal rejects foreign profile and invalid period",async()=>{
+  mock();
+  assert.equal((await journalGET(request("/api/journal?profile_id=demo-b"))).status,404);
+  assert.equal((await journalGET(request("/api/journal?profile_id=demo-a&days=14"))).status,400);
+});
+test("journal verifies broker identity in every returned row",async()=>{
+  mock({aureon_journal_positions:[{profile_id:"demo-a",account_login:999,account_server:"Broker-Demo"}]});
+  assert.equal((await journalGET(request("/api/journal?profile_id=demo-a"))).status,503);
+});
+test("journal completeness requires fresh exact-account scan with full coverage",async()=>{
+  const now=new Date();
+  const identity={profile_id:"demo-a",account_login:123,account_server:"Broker-Demo",currency:"USD"};
+  const sync={...identity,status:"SYNCED",pending:0,incomplete:0,history_from_utc:new Date(now-90*86400000).toISOString(),history_through_utc:now.toISOString(),updated_at_utc:now.toISOString()};
+  mock({aureon_journal_sync:[sync]});
+  assert.equal((await (await journalGET(request("/api/journal?profile_id=demo-a&days=90"))).json()).complete,true);
+  mock({aureon_journal_sync:[{...sync,history_through_utc:"2020-01-01"}]});
+  assert.equal((await (await journalGET(request("/api/journal?profile_id=demo-a&days=90"))).json()).complete,false);
+  mock({aureon_journal_sync:[sync],aureon_journal_positions:Array.from({length:501},()=>({...identity,status:"CLOSED"}))});
+  const result=await (await journalGET(request("/api/journal?profile_id=demo-a"))).json();
+  assert.equal(result.truncated,true);assert.equal(result.complete,false);assert.equal(result.rows.length,500);
+});
+test("journal does not query live or prop broker records",async()=>{
+  const calls=mock({accounts:[{...profile,category:"PROP_FUNDED"}]});
+  const result=await (await journalGET(request("/api/journal?profile_id=demo-a"))).json();
+  assert.deepEqual(result.rows,[]);assert.equal(result.complete,false);
+  assert.equal(calls.filter(c=>c.u.pathname.includes("aureon_journal")).length,0);
 });

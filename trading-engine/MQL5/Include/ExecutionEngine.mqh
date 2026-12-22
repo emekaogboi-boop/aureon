@@ -72,6 +72,7 @@ public:
       return cancelled;
    }
 
+   ulong GetResultDeal() { return m_trade.ResultDeal(); }
    uint GetResultRetcode() { return m_trade.ResultRetcode(); }
    string GetResultRetcodeDescription() { return m_trade.ResultRetcodeDescription(); }
 };

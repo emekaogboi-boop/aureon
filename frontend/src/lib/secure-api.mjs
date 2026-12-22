@@ -178,7 +178,7 @@ export function telemetryGET(req) {
   return handle(async () => {
     const ctx = await session(req);
     const profile = await requireProfile(ctx, queryProfile(req));
-    const [statuses, controls, trades, commands] = await Promise.all([
+    const [statuses, controls, legacyTrades, commands] = await Promise.all([
       scoped(ctx, profile, "bot_status", { select: "*" }),
       scoped(ctx, profile, "aureon_strategy_controls", { select: "*", order: "strategy_id.asc" }),
       scoped(ctx, profile, "trades", { select: "*", order: "opened_at_utc.desc", limit: "25" }),
@@ -187,11 +187,25 @@ export function telemetryGET(req) {
     if (statuses.length > 1 || commands.length !== 1) throw new ApiError(503, "Account state is incomplete");
     const status = statuses[0] ?? null;
     if (status && (String(status.account_login) !== String(profile.mt5_login) || status.execution_mode !== "DEMO")) throw new ApiError(503, "Unverified telemetry identity");
+    let trades=legacyTrades, trades_source="legacy_archive";
+    if (profile.category==="PERSONAL_DEMO") {
+      // Missing migration is an explicit archive fallback; never merge, double-count or estimate.
+      let canonical;
+      try { canonical=await scoped(ctx,profile,"aureon_journal_positions",{select:"*",order:"opened_at_utc.desc.nullslast",limit:"25"}); }
+      catch(e) { if (!(e instanceof ApiError) || e.status!==503 || e.message!=="Secure data service unavailable") throw e; }
+      if (canonical) {
+        trades=journalIdentity(canonical,profile).filter(r=>r.status==="OPEN"||r.status==="CLOSED").map(r=>({
+          ...r,id:r.position_id,ticket:r.position_id,execution_mode:"DEMO",
+          stop_loss:null,take_profit:null,breakeven_armed:false
+        }));
+        trades_source="broker_journal";
+      }
+    }
     const requested = commands[0].algo_enabled === true;
     return json({ account: profile, status: status ? {
       ...status, algo_enabled: !PHASE5_VALIDATION_LOCK && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
         PHASE5_VALIDATION_LOCK || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
-    } : null, controls, trades, source: "supabase", validation_lock: PHASE5_VALIDATION_LOCK, master_requested: requested });
+    } : null, controls, trades, trades_source, source: "supabase", validation_lock: PHASE5_VALIDATION_LOCK, master_requested: requested });
   });
 }
 export function commandPATCH(req) {
@@ -246,5 +260,42 @@ export function autopsyGET(req) {
     const ctx = await session(req);
     const profile = await requireProfile(ctx, queryProfile(req));
     return json(await scoped(ctx, profile, "autopsy_events", { select: "*", order: "created_at_utc.desc", limit: "100" }));
+  });
+}
+
+function journalIdentity(rows, profile) {
+  if (rows.some(row => String(row.account_login) !== String(profile.mt5_login) || row.account_server !== profile.mt5_server))
+    throw new ApiError(503, "Journal account identity mismatch");
+  return rows;
+}
+
+export function journalGET(req) {
+  return handle(async () => {
+    const ctx = await session(req);
+    const profile = await requireProfile(ctx, queryProfile(req));
+    const params = new URL(req.url).searchParams;
+    if (params.get("archive")==="1") {
+      const rows=await scoped(ctx,profile,"trades",{select:"*",order:"opened_at_utc.desc",limit:"100"});
+      return json({rows,source:"legacy_archive"});
+    }
+    const days = Number(params.get("days") ?? "30");
+    if (![7,30,90].includes(days)) throw new ApiError(400,"Choose 7, 30 or 90 days");
+    if (profile.category !== "PERSONAL_DEMO") return json({account:profile,rows:[],sync:null,days,truncated:false,complete:false});
+    const cutoff = new Date(Date.now()-days*86400000).toISOString();
+    const [raw,syncRows] = await Promise.all([
+      scoped(ctx,profile,"aureon_journal_positions",{select:"*",or:"(closed_at_utc.gte."+cutoff+",closed_at_utc.is.null)",order:"opened_at_utc.desc.nullslast,position_id.asc",limit:"501"}),
+      scoped(ctx,profile,"aureon_journal_sync",{select:"*",limit:"2"})
+    ]);
+    const rows=journalIdentity(raw,profile);
+    const sync=journalIdentity(syncRows,profile)[0]??null;
+    if (syncRows.length>1) throw new ApiError(503,"Invalid journal sync state");
+    const truncated=rows.length>500;
+    // 90-day coverage is evaluated at the broker scan's cutoff, not invented current coverage.
+    const through=Date.parse(sync?.history_through_utc);
+    const from=Date.parse(sync?.history_from_utc);
+    const complete=Boolean(sync && sync.status==="SYNCED" && sync.incomplete===0 && sync.pending===0 &&
+      fresh(sync.history_through_utc,360) && Number.isFinite(from) && from<=through-days*86400000 &&
+      !truncated && rows.every(r=>r.status!=="INCOMPLETE" && r.currency===sync.currency));
+    return json({account:profile,rows:rows.slice(0,500),sync,days,truncated,complete});
   });
 }

@@ -1,4 +1,4 @@
-﻿export type GateState =
+export type GateState =
   | "ARMED"
   | "PAUSED"
   | "EMERGENCY_STOP"
@@ -44,18 +44,18 @@ export interface StrategyControlRow {
 export interface TradeJournalRow {
   profile_id: string;
   id: string;
-  ticket: number | null;
+  ticket: number | string | null;
   strategy_id: string;
   symbol: string;
   execution_mode: string;
   direction: "LONG" | "SHORT";
   lots: number;
   entry_price: number;
-  stop_loss: number;
-  take_profit: number;
+  stop_loss: number | null;
+  take_profit: number | null;
   exit_price: number | null;
   pnl: number;
-  pnl_r: number;
+  pnl_r: number | null;
   breakeven_armed: boolean;
   status: "OPEN" | "CLOSED";
   opened_at_utc: string;
@@ -103,6 +103,7 @@ export async function fetchBotTelemetry(profileId = selectedProfileId()): Promis
   trades: TradeJournalRow[];
   account: AccountProfile;
   source: "supabase";
+  trades_source: "broker_journal" | "legacy_archive";
   master_requested: boolean;
   validation_lock?: boolean;
 }> {

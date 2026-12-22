@@ -21,6 +21,7 @@ const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> =
 export default function ExecutionOverview() {
   const [status, setStatus] = useState<BotStatusRow | null>(null);
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
+  const [tradesSource, setTradesSource] = useState("legacy_archive");
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [validationLock, setValidationLock] = useState(true);
@@ -40,7 +41,7 @@ export default function ExecutionOverview() {
     try {
       const data = await fetchBotTelemetry(profileId);
       if (run !== sequence.current) return;
-      setStatus(data.status); setControls(data.controls); setTrades(data.trades);
+      setStatus(data.status); setControls(data.controls); setTrades(data.trades); setTradesSource(data.trades_source);
       setAccount(data.account); setRequested(data.master_requested); setValidationLock(data.validation_lock !== false); setError("");
     } catch (e) {
       if (run !== sequence.current) return;
@@ -121,7 +122,7 @@ export default function ExecutionOverview() {
     </div>
     <LiveSetupRadarPanel profileId={profileId} />
     <div className="au-grid-hero">
-      <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description="Latest records for the selected account">
+      <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description={tradesSource==="broker_journal" ? "Reconciled broker records · realized P&L including linked costs" : "Legacy archive · not verified for performance analysis"}>
         {!recent.length ? <Empty title={loading ? "Loading trades" : "No recent trades"} description={error ? "Trade history could not be loaded." : "Executed positions appear after the bridge records them."} /> :
           <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Instrument</th><th>Strategy</th><th>Status</th><th className="au-numeric">Recorded P&L</th></tr></thead><tbody>
             {recent.map(t => <tr key={t.id}><td><strong>{t.symbol}</strong><div className="au-muted au-small">{t.direction}</div></td><td>{strategyName(t.strategy_id)}</td><td><Tag tone={t.status === "OPEN" ? "blue" : "neutral"}>{t.status === "OPEN" ? "Open" : "Closed"}</Tag></td><td className={"au-numeric " + resultClass(t.pnl)}>{signed(t.pnl)}</td></tr>)}

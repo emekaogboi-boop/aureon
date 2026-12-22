@@ -415,6 +415,44 @@ public:
    ~CEntryLock() { if(m_held) GlobalVariableSetOnCondition(m_name,0.0,1.0); }
 };
 
+// Evidence only: the broker deal is the join key; no fuzzy matching or order action.
+void CaptureJournalFill(int strategy,int direction,double stop,double tp,CRadarTrace &trace)
+{
+   if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   ulong deal=g_executionEngine.GetResultDeal();
+   if(deal==0 || !HistoryDealSelect(deal)) return;
+   if(HistoryDealGetInteger(deal,DEAL_ENTRY)!=DEAL_ENTRY_IN ||
+      HistoryDealGetInteger(deal,DEAL_MAGIC)!=InpMagicNumber ||
+      HistoryDealGetString(deal,DEAL_SYMBOL)!=g_activeSymbol ||
+      HistoryDealGetInteger(deal,DEAL_TYPE)!=(direction>0?DEAL_TYPE_BUY:DEAL_TYPE_SELL)) return;
+   ulong position=(ulong)HistoryDealGetInteger(deal,DEAL_POSITION_ID);
+   ulong order=(ulong)HistoryDealGetInteger(deal,DEAL_ORDER);
+   double price=HistoryDealGetDouble(deal,DEAL_PRICE), volume=HistoryDealGetDouble(deal,DEAL_VOLUME), loss=0;
+   if(position==0 || order==0 || price<=0 || volume<=0 ||
+      !OrderCalcProfit(direction>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL,g_activeSymbol,volume,price,stop,loss) || loss>=0) return;
+   string id=StringFormat("%I64u",deal);
+   string strat=strategy==1?"STRAT_01_LIQUIDITY_CHOCH_FVG":strategy==2?"STRAT_02_BREAK_RETEST":"STRAT_03_BREAKER_BLOCK";
+   string revision=strategy==1?"FVG_V3":strategy==2?"BREAK_RETEST_V1":"BREAKER_BLOCK_V1";
+   string doc="{\"profile_id\":"+RadarQuote(InpExpectedProfileId)+",\"account_login\":"+IntegerToString(InpExpectedAccountLogin)+
+      ",\"account_server\":"+RadarQuote(InpExpectedAccountServer)+",\"position_id\":"+RadarQuote(StringFormat("%I64u",position))+
+      ",\"deal_id\":"+RadarQuote(id)+",\"order_id\":"+RadarQuote(StringFormat("%I64u",order))+
+      ",\"symbol\":"+RadarQuote(g_activeSymbol)+",\"strategy_id\":"+RadarQuote(strat)+",\"revision\":"+RadarQuote(revision)+
+      ",\"direction\":"+RadarQuote(direction>0?"LONG":"SHORT")+",\"currency\":"+RadarQuote(AccountInfoString(ACCOUNT_CURRENCY))+
+      ",\"filled_price\":"+DoubleToString(price,(int)SymbolInfoInteger(g_activeSymbol,SYMBOL_DIGITS))+",\"filled_volume\":"+DoubleToString(volume,8)+
+      ",\"stop\":"+DoubleToString(stop,16)+",\"take_profit\":"+DoubleToString(tp,16)+",\"initial_risk\":"+DoubleToString(-loss,8)+
+      ",\"captured_epoch\":"+IntegerToString((long)TimeGMT())+",\"trace\":"+trace.Json();
+   if(strategy==1)
+      doc+=",\"fvg\":{\"low\":"+DoubleToString(g_fvgSetup.low,16)+",\"high\":"+DoubleToString(g_fvgSetup.high,16)+
+           ",\"midpoint\":"+DoubleToString(g_fvgSetup.midpoint,16)+",\"atr\":"+DoubleToString(g_fvgSetup.atr,16)+
+           ",\"formation_server_epoch\":"+IntegerToString((long)g_fvgSetup.formed)+"}";
+   doc+="}";
+   // Distinct file per broker deal; bridge acknowledges only after immutable upload.
+   string file="aureon_entry_"+InpExpectedProfileId+"_"+id+".json";
+   int h=FileOpen(file,FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);
+   if(h==INVALID_HANDLE) { Print("Journal fill evidence file unavailable"); return; }
+   FileWriteString(h,doc); FileFlush(h); FileClose(h);
+}
+
 bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRadarTrace &trace,datetime formation=0)
 {
    // The development lock cannot be bypassed by dashboard/lease settings.
@@ -462,6 +500,7 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    trace.Add("execution","Broker execution",ok?"PASS":"BLOCKED",ok?"Full entry fill confirmed":"Rejected, partial or unconfirmed; reconcile broker history");
    trace.Stage(ok?"Broker entry fill confirmed":"Entry not fully confirmed; reconcile broker history");
    string strategyId=strategy==1?"STRAT_01_LIQUIDITY_CHOCH_FVG":strategy==2?"STRAT_02_BREAK_RETEST":"STRAT_03_BREAKER_BLOCK";
+   if(ok) CaptureJournalFill(strategy,direction,stop,tp,trace);
    LogAutopsy(utcNow,strategyId,ok?"entry_filled":"entry_not_confirmed",g_marketData.GetSpreadPoints(),g_fvgBias);
    return ok;
 }

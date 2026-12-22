@@ -264,3 +264,24 @@ svg { flex-shrink: 0; }
 .au-radar-strategy-tab span { display:block; color:var(--muted); font-size:11px; margin-top:6px; overflow-wrap:anywhere; }
 .au-radar-decision { border-left:3px solid var(--accent); padding:10px 12px; background:var(--surface); border-radius:0 8px 8px 0; }
 @media(max-width:680px) { .au-radar-strategy-tabs { grid-template-columns:minmax(0,1fr); } }
+
+/* Phase 6 journal — inherits the account workspace's light/dark theme tokens. */
+.au-journal-context { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; padding:16px 20px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }
+.au-journal-context > div:last-child { text-align:right; }
+.au-journal-period { gap:5px; }
+.au-journal-active { border-color:#2563eb !important; box-shadow:inset 0 0 0 1px #2563eb; }
+.au-journal-filters { display:flex; align-items:end; flex-wrap:wrap; }
+.au-journal-prompts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+.au-journal-prompts .au-btn { white-space:normal; text-align:left; font-size:12px; }
+.au-journal-response { border:1px solid var(--border); border-radius:12px; padding:18px; display:grid; gap:12px; }
+.au-journal-question { justify-self:end; background:#1746a2; color:#fff; border-radius:12px 12px 3px 12px; padding:10px 14px; font-weight:600; max-width:100%; overflow-wrap:anywhere; }
+.au-journal-response h3,.au-journal-detail h3 { font-size:16px;font-weight:680; }
+.au-journal-response p,.au-journal-detail p { font-size:13px;line-height:1.6; overflow-wrap:anywhere; }
+.au-journal-ask { display:flex; gap:8px; margin-top:16px; }
+.au-journal-ask input { flex:1; min-width:0; }
+.au-journal-send { background:#1746a2!important;color:white!important;border-color:#1746a2!important; }
+.au-journal-outcome { max-width:200px; margin-bottom:12px; }
+.au-journal-detail { margin-top:16px; }
+.au-journal-trace { display:grid; gap:8px; }
+.au-journal-criterion { display:flex; align-items:flex-start; gap:10px; }
+@media(max-width:640px) { .au-journal-context > div:last-child { text-align:left; } .au-journal-response { padding:12px; } .au-journal-prompts .au-btn { width:100%; } }
