@@ -285,3 +285,17 @@ svg { flex-shrink: 0; }
 .au-journal-trace { display:grid; gap:8px; }
 .au-journal-criterion { display:flex; align-items:flex-start; gap:10px; }
 @media(max-width:640px) { .au-journal-context > div:last-child { text-align:left; } .au-journal-response { padding:12px; } .au-journal-prompts .au-btn { width:100%; } }
+
+/* Historical research workspace — simulation only, theme-aware. */
+.au-research-hero { display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr);gap:24px;align-items:center;background:linear-gradient(115deg,#081e40,#12376e);border:1px solid #284d7e;border-left:4px solid var(--flag-red);border-radius:14px;padding:24px;color:#fff; }
+.au-research-hero h2 {font-size:23px;font-weight:700;letter-spacing:-.035em;margin-bottom:8px;}
+.au-research-hero p {color:#d5e1f4;font-size:13px;margin-bottom:14px;line-height:1.6;}
+.au-research-upload {background:#ffffff12;border:1px solid #ffffff38;padding:14px;border-radius:12px;min-width:0;}
+.au-research-upload .au-field {color:white;gap:8px;}
+.au-research-upload input {font-size:12px;max-width:100%;color:#fff;}
+.au-research-upload input::file-selector-button {border:0;border-radius:7px;padding:8px 11px;background:#fff;color:#002868;font-weight:660;margin-right:8px;cursor:pointer;}
+.au-research-upload p {font-size:11px;margin:8px 0 0;}
+.au-research-progress {height:8px;border-radius:8px;background:var(--raised);overflow:hidden;margin:18px 0 8px;border:1px solid var(--border);}
+.au-research-progress>div {height:100%;background:var(--accent-strong);transition:width .15s;}
+.au-research-list {display:grid;gap:7px;font-size:12px;margin:12px 0;padding-left:18px;list-style:disc;color:var(--muted);}
+@media(max-width:760px){.au-research-hero{grid-template-columns:1fr;padding:18px;}}

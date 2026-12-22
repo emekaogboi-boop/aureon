@@ -1,3 +1,5 @@
+> **Phase 7 development research:** [Verified tick archive, FVG v3 replay and Windows VPS instructions](docs/PHASE_7_HISTORICAL_RESEARCH.md). The older simulator/data-pipeline is legacy; never use its records as v3 validation. All execution locks remain enabled.
+
 # Aureon: Commercial-Grade Algorithmic Trading & Intelligence Engine
 
 A production-ready, deterministic multi-timeframe Fair Value Gap (FVG) strategy engine for XAUUSD (Gold) built with rigorous quant safety gates, zero look-ahead bias, and strict BID/ASK execution physics.

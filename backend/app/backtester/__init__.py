@@ -1,14 +1,15 @@
-from backend.app.backtester.engine import BacktestEngine, BacktestResult, CandleFrame
-from backend.app.backtester.metrics import PerformanceMetrics, compute_metrics
-from backend.app.backtester.walk_forward import WalkForwardEngine
-from backend.app.backtester.autopsy_recorder import AutopsyRecorder
+"""Lazy legacy exports keep the dependency-free tick research CLI isolated."""
+from importlib import import_module
 
-__all__ = [
-    "BacktestEngine",
-    "BacktestResult",
-    "CandleFrame",
-    "PerformanceMetrics",
-    "compute_metrics",
-    "WalkForwardEngine",
-    "AutopsyRecorder",
-]
+_EXPORTS={
+    "BacktestEngine":"engine","BacktestResult":"engine","CandleFrame":"engine",
+    "PerformanceMetrics":"metrics","compute_metrics":"metrics",
+    "WalkForwardEngine":"walk_forward","AutopsyRecorder":"autopsy_recorder",
+}
+__all__=list(_EXPORTS)
+
+def __getattr__(name):
+    if name not in _EXPORTS:raise AttributeError(name)
+    value=getattr(import_module(f"{__name__}.{_EXPORTS[name]}"),name)
+    globals()[name]=value
+    return value

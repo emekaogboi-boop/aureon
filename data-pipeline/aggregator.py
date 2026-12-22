@@ -9,11 +9,13 @@ from downloader import DukascopyDownloader, parse_bi5_file
 
 PARQUET_BASE_DIR = "data/parquet"
 
-def process_symbol_range(symbol: str, start_utc: datetime, end_utc: datetime, cache_dir: str = "data/raw/dukascopy", offline_fixture: str = "shared/fixtures/sample_ticks.bi5"):
+def process_symbol_range(symbol: str, start_utc: datetime, end_utc: datetime, cache_dir: str = "data/raw/dukascopy", offline_fixture: str | None = None):
     """
     Downloads/checks hourly .bi5 files, parses them into Polars DataFrames, 
     and builds M1, M5, and M15 Parquet datasets separately for BID and ASK.
     """
+    if offline_fixture is not None:
+        raise ValueError("Fixture data is prohibited in the historical aggregator; use separate tests.")
     downloader = DukascopyDownloader(cache_dir=cache_dir)
     downloader.fetch_range(symbol, start_utc, end_utc, offline_fixture=offline_fixture)
 

@@ -1,0 +1,7 @@
+{
+  "source": "EXAMPLE ONLY: replace with independently reviewed historical scheduled UTC high-impact event archive",
+  "reviewed": false,
+  "start_utc": "2021-12-17T00:00:00Z",
+  "end_utc_exclusive": "2026-12-19T00:00:00Z",
+  "events": []
+}
