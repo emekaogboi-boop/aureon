@@ -20,3 +20,15 @@ test("legacy or live reports are rejected",()=>{
 });
 test("overlapping validation windows are rejected",()=>assert.throws(()=>parseResearchReport({...report,periods:[period,{...period,label:"holdout"}]})));
 test("unknown win rate remains null instead of zero for no completed trades",()=>assert.throws(()=>parseResearchReport({...report,periods:[{...period,metrics:{...period.metrics,winRate:0}}]})));
+test("schema 2 accepts each independent strategy and validates matching revision",()=>{
+  for(const strategy_revision of ["FVG_V3","BREAK_RETEST_V2","BREAKER_BLOCK_V2"]){
+    const current={...report,schema_version:2,kind:"AUREON_TICK_RESEARCH",strategy_revision,config:{...report.config,freeze_points:"0"},periods:[{...period,strategy_revision}]};
+    assert.equal(parseResearchFile(JSON.stringify(current)).data.strategy_revision,strategy_revision);
+    assert.throws(()=>parseResearchReport({...current,periods:[{...period,strategy_revision:"unknown"}]}));
+    const trade={direction:"LONG",entry_ms:Date.parse(start),exit_ms:Date.parse(start)+1000,net_pnl:"1",net_r:"1",exit_reason:"TARGET",strategy_revision:"unknown"};
+    const p={...current.periods[0],metrics:{...period.metrics,totalTrades:1,wins:1,winRate:100,netPnl:1,expectancy:1},recent_trades:[trade]};
+    assert.throws(()=>parseResearchReport({...current,periods:[p]}));
+    assert.doesNotThrow(()=>parseResearchReport({...current,periods:[{...p,recent_trades:[{...trade,strategy_revision}]}]}));
+    if(strategy_revision!=="FVG_V3")assert.throws(()=>parseResearchReport({...current,config:report.config}));
+  }
+});

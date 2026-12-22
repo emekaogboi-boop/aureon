@@ -1,3 +1,5 @@
+> **Phase 8 development research:** [Continuation strategies v2 and native verification checklist](docs/PHASE_8_CONTINUATION_RESEARCH.md). FVG, Break & Retest and Breaker Block now have separate research replay paths. Execution remains locked. Older LIVE setup examples below describe legacy code, not a release procedure.
+
 > **Phase 7 development research:** [Verified tick archive, FVG v3 replay and Windows VPS instructions](docs/PHASE_7_HISTORICAL_RESEARCH.md). The older simulator/data-pipeline is legacy; never use its records as v3 validation. All execution locks remain enabled.
 
 # Aureon: Commercial-Grade Algorithmic Trading & Intelligence Engine

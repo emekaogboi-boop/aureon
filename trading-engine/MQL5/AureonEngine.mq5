@@ -432,7 +432,7 @@ void CaptureJournalFill(int strategy,int direction,double stop,double tp,CRadarT
       !OrderCalcProfit(direction>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL,g_activeSymbol,volume,price,stop,loss) || loss>=0) return;
    string id=StringFormat("%I64u",deal);
    string strat=strategy==1?"STRAT_01_LIQUIDITY_CHOCH_FVG":strategy==2?"STRAT_02_BREAK_RETEST":"STRAT_03_BREAKER_BLOCK";
-   string revision=strategy==1?"FVG_V3":strategy==2?"BREAK_RETEST_V1":"BREAKER_BLOCK_V1";
+   string revision=strategy==1?"FVG_V3":strategy==2?"BREAK_RETEST_V2":"BREAKER_BLOCK_V2";
    string doc="{\"profile_id\":"+RadarQuote(InpExpectedProfileId)+",\"account_login\":"+IntegerToString(InpExpectedAccountLogin)+
       ",\"account_server\":"+RadarQuote(InpExpectedAccountServer)+",\"position_id\":"+RadarQuote(StringFormat("%I64u",position))+
       ",\"deal_id\":"+RadarQuote(id)+",\"order_id\":"+RadarQuote(StringFormat("%I64u",order))+

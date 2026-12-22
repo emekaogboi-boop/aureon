@@ -1,5 +1,7 @@
 # Phase 7 — Historical research and FVG v3 validation
 
+> Phase 8 adds [independent continuation research paths](PHASE_8_CONTINUATION_RESEARCH.md); portfolio/native validation is still pending.
+
 ## Status and scope
 
 Development branch only. Orders, live/prop execution, production database and deployment remain locked/unmodified. This phase builds the collection and research tooling, **not a proven profitable strategy**. It does not change the actual MT5 EA. Phase 5 MQL/Python parity, broker integration and forward demo validation remain outstanding. The Phase 6 broker journal is not written by simulations.

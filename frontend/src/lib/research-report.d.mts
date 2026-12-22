@@ -6,3 +6,5 @@ export type ResearchImport={kind:"report";data:ResearchReport}|{kind:"coverage";
 export function parseCoverage(data:unknown):Coverage;
 export function parseResearchReport(data:unknown):ResearchReport;
 export function parseResearchFile(text:string):ResearchImport;
+
+export function researchStrategyName(revision:string):string;

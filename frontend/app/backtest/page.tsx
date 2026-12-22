@@ -5,7 +5,7 @@ import { Play, FlaskConical, ChartNoAxesCombined, Upload, ShieldCheck } from "lu
 import { runBacktest } from "@/src/lib/api";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve, { type CurvePoint } from "@/src/components/EquityCurve";
-import {parseResearchFile, type ResearchImport, type Coverage} from "@/src/lib/research-report.mjs";
+import {parseResearchFile, researchStrategyName, type ResearchImport, type Coverage} from "@/src/lib/research-report.mjs";
 
 interface BacktestResult { metrics: { netPnl: number; winRate: number; profitFactor: number; totalTrades: number }; curve?: CurvePoint[] }
 function LegacyBacktest() {
@@ -108,13 +108,13 @@ export default function BacktestLab() {
   return <div className="au-page">
     <PageHeader title="Backtest lab" description="Independent historical research · no connection to account execution or live journal." actions={<Tag tone="blue">Simulation only</Tag>}/>
     <div className="au-research-hero">
-      <div><h2>FVG v3 · Tick-level research</h2><p>Five-year XAUUSD target: 18 Dec 2021 – 18 Dec 2026 (exclusive UTC). Import your VPS research report or coverage audit to review results.</p><div className="au-actions"><Tag tone="blue">Bid / ask replay</Tag><Tag>Fixed-rule chronological splits</Tag><Tag tone="bad">Execution locked</Tag></div></div>
+      <div><h2>Three strategies · Tick-level research</h2><p>Five-year XAUUSD target: 18 Dec 2021 – 18 Dec 2026 (exclusive UTC). Import your VPS research report or coverage audit to review results.</p><div className="au-actions"><Tag tone="blue">Bid / ask replay</Tag><Tag>Fixed-rule chronological splits</Tag><Tag tone="bad">Execution locked</Tag></div></div>
       <div className="au-research-upload"><label className="au-field"><Upload size={18}/>Import local JSON<input type="file" accept=".json,application/json" onChange={e=>{const f=e.currentTarget.files?.[0];importFile(f);e.currentTarget.value="";}} /></label><p className="au-small">Read locally in this browser — not uploaded to a server.</p>{filename&&<strong className="au-wrap">{filename}</strong>}</div>
     </div>
     <ErrorBanner message={error}/>
     {!loaded&&<Panel title="Research status" icon={<FlaskConical size={18}/>}><Empty title={loading?"Reading report":"No historical report imported"} description="No prices, returns or win rates are invented. Download and audit the archive on your VPS, then import the generated JSON."/></Panel>}
     {report&&period&&m&&<>
-      <Panel title={report.symbol+" · FVG v3 research"} description={period.start_utc.slice(0,10)+" to "+period.end_utc_exclusive.slice(0,10)+" UTC (exclusive) · Imported local file, not independently verified"} actions={<Tag tone={period.status==="DIAGNOSTIC"?"bad":"blue"}>{period.status==="DIAGNOSTIC"?"Diagnostic only":"Historical research"}</Tag>}>
+      <Panel title={report.symbol+" · "+researchStrategyName(report.strategy_revision)+" research"} description={period.start_utc.slice(0,10)+" to "+period.end_utc_exclusive.slice(0,10)+" UTC (exclusive) · Imported local file, not independently verified"} actions={<Tag tone={period.status==="DIAGNOSTIC"?"bad":"blue"}>{period.status==="DIAGNOSTIC"?"Diagnostic only":"Historical research"}</Tag>}>
         <div className="au-toolbar" style={{marginBottom:16}}>{report.periods.map((p,i)=><button key={p.label} className={"au-btn"+(selected===i?" au-journal-active":"")} aria-pressed={selected===i} onClick={()=>setSelected(i)}>{p.label[0].toUpperCase()+p.label.slice(1)}</button>)}</div>
         <div className="au-grid-4"><Metric label="Closed positions" value={number(m.totalTrades,0)} detail={m.wins+" wins · "+m.losses+" losses"}/><Metric label="Net realized P&L" value={signed(m.netPnl)+" USD"} tone={resultTone(m.netPnl)}/><Metric label="Win rate" value={m.winRate===null?"—":number(m.winRate)+"%"}/><Metric label="Profit factor" value={m.profitFactor===null?"—":number(m.profitFactor)+"×"} detail="Undefined if no losing trades"/><Metric label="Max marked drawdown" value={number(m.maxDrawdown)+"%"} tone={m.maxDrawdown>0?"bad":"neutral"}/><Metric label="Expectancy" value={m.expectancy===null?"—":signed(m.expectancy)+"R"} tone={resultTone(m.expectancy)}/><Metric label="Ending marked equity" value={number(m.endingMarkedEquity)+" USD"} detail={m.openAtEnd?"Open position at boundary; not a closed outcome":"No open position at boundary"}/><Metric label="Final realized balance" value={number(m.finalBalance)+" USD"} detail={"Risk assumption "+report.config.risk_pct+"% · start "+report.config.starting_balance+" USD"}/></div>
         {period.limitations.map((line,i)=><p className="au-small au-negative" key={i} style={{marginTop:8}}>{line}</p>)}
@@ -126,8 +126,8 @@ export default function BacktestLab() {
       <Panel title="Research assumptions and limitations"><p className="au-small">Broker assumptions: {report.config.specification_source}</p><p className="au-small">Historical calendar: {report.news_source??"Not supplied — price-only diagnostic"}</p><ul className="au-research-list">{report.limitations.map((l,i)=><li key={i}>{l}</li>)}</ul><p className="au-small au-muted au-wrap">Config SHA-256: {report.config_sha256}</p><p className="au-small au-muted au-wrap">Trade ledger SHA-256: {period.trade_file_sha256}</p></Panel>
     </>}
     {coverage&&<CoveragePanel data={coverage}/>}
-    <Panel title="Strategy validation coverage" description="Current research engine scope">
-      <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Strategy</th><th>Research status</th></tr></thead><tbody><tr><td>Liquidity sweep + CHOCH + FVG v3</td><td><Tag tone="blue">Tick replay implemented</Tag></td></tr><tr><td>Break &amp; retest</td><td><Tag>Updated-rule parity pending</Tag></td></tr><tr><td>Breaker block</td><td><Tag>Updated-rule parity pending</Tag></td></tr><tr><td>Multi-strategy portfolio</td><td><Tag>Not validated</Tag></td></tr></tbody></table></div>
+    <Panel title="Strategy validation coverage" description="Independent runs; not a combined portfolio">
+      <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Strategy</th><th>Research status</th></tr></thead><tbody><tr><td>Liquidity sweep + CHOCH + FVG v3</td><td><Tag tone="blue">Tick replay implemented</Tag></td></tr><tr><td>Break &amp; retest</td><td><Tag tone="blue">Tick replay implemented · MT5 parity pending</Tag></td></tr><tr><td>Breaker block</td><td><Tag tone="blue">Tick replay implemented · MT5 parity pending</Tag></td></tr><tr><td>Multi-strategy portfolio</td><td><Tag>Not validated</Tag></td></tr></tbody></table></div>
       <p className="au-small au-muted" style={{marginTop:12}}>MetaEditor parity, historical data provenance and forward-demo acceptance remain required before any order-enabled demo build.</p>
     </Panel>
     <details className="au-info-box"><summary style={{cursor:"pointer",fontWeight:650}}>Legacy local simulator (unverified)</summary><div style={{marginTop:16}}><LegacyBacktest/></div></details>

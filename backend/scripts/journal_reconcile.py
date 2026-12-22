@@ -97,7 +97,7 @@ def reconcile(identity, pid, deals, position, evidence, magic, currency, now, ma
                 and e.get("symbol")==sym and e.get("strategy_id")==strat and e.get("currency")==currency
                 and e.get("direction")==("LONG" if side==0 else "SHORT")
                 and dec(e.get("filled_volume"))==dec(d.volume) and dec(e.get("filled_price"))==dec(d.price)
-                and e.get("revision")=={"STRAT_01_LIQUIDITY_CHOCH_FVG":"FVG_V3","STRAT_02_BREAK_RETEST":"BREAK_RETEST_V1","STRAT_03_BREAKER_BLOCK":"BREAKER_BLOCK_V1"}.get(strat,"UNSUPPORTED")
+                and e.get("revision") in {"STRAT_01_LIQUIDITY_CHOCH_FVG":("FVG_V3",),"STRAT_02_BREAK_RETEST":("BREAK_RETEST_V1","BREAK_RETEST_V2"),"STRAT_03_BREAKER_BLOCK":("BREAKER_BLOCK_V1","BREAKER_BLOCK_V2")}.get(strat,())
                 and dec(e.get("initial_risk"))>0 and dec(e.get("stop"))>0
                 and ((side==0 and dec(e["stop"])<dec(d.price)) or (side==1 and dec(e["stop"])>dec(d.price))))
             except (ValueError, TypeError, InvalidOperation, KeyError):

@@ -5,6 +5,7 @@
 //+------------------------------------------------------------------+
 #property strict
 #include "RadarTrace.mqh"
+#include "ContinuationHistory.mqh"
 
 struct BreakerSignal
 {
@@ -92,7 +93,7 @@ private:
       }
       if(hCount < 2 || lCount < 2) { m_h4Bias=0; return; }
       bool bull = (h2 > h1 && l2 > l1) || (h4[1].close > h2 && l2 >= l1);
-      bool bear = (h2 < h1 && l2 < l1) || (h4[1].close < l2 && h2 <= l1);
+      bool bear = (h2 < h1 && l2 < l1) || (h4[1].close < l2 && h2 <= h1);
       int target = (bull && !bear) ? 1 : ((bear && !bull) ? -1 : 0);
       if((m_h4Bias == 1 && target == -1) || (m_h4Bias == -1 && target == 1)) m_h4Bias = 0;
       else m_h4Bias = target;
@@ -122,7 +123,6 @@ public:
    {
       BreakerSignal sig; sig.valid = false; sig.strategyId = "STRAT_03_BREAKER_BLOCK"; sig.riskPct = m_riskPct;
       trace.Reset(utcNow,"Waiting for H4 / H1 / M15 / M5 history");
-      MqlDateTime dt; TimeToStruct(utcNow, dt);
       m_tradesToday=tradesToday; m_lastSignalTime=lastFillUtc;
 
       MqlRates h4[], h1[], m15[], m5[];
@@ -132,11 +132,21 @@ public:
       if(CopyRates(m_symbol, PERIOD_M15, 0, 30, m15) < 20) return sig;
       if(CopyRates(m_symbol, PERIOD_M5, 0, 25, m5) < 20) return sig;
 
-      datetime serverNow=TimeTradeServer();
-      if(serverNow<h1[1].time+3600 || serverNow-h1[1].time-3600>=3600 ||
-         serverNow<m15[1].time+900 || serverNow-m15[1].time-900>=900 ||
-         serverNow<m5[1].time+300 || serverNow-m5[1].time-300>=300) return sig;
-      if(serverNow<h4[1].time+14400 || serverNow-h4[1].time-14400>=14400) return sig;
+      return EvaluateRates(utcNow,TimeTradeServer(),bid,ask,tradesToday,lastFillUtc,(int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS),h4,h1,m15,m5,trace);
+   }
+
+   // Evaluation only. Rate arrays include current index 0; synthetic and live calls share this path.
+   BreakerSignal EvaluateRates(datetime utcNow, datetime serverNow, double bid, double ask, int tradesToday, datetime lastFillUtc, int digits, const MqlRates &h4[], const MqlRates &h1[], const MqlRates &m15[], const MqlRates &m5[], CRadarTrace &trace)
+   {
+      BreakerSignal sig; sig.valid = false; sig.strategyId = "STRAT_03_BREAKER_BLOCK"; sig.riskPct = m_riskPct;
+      trace.Reset(utcNow,"Waiting for H4 / H1 / M15 / M5 history");
+      m_tradesToday=tradesToday; m_lastSignalTime=lastFillUtc;
+
+      if(digits<0 || digits>8 || !MathIsValidNumber(bid) || !MathIsValidNumber(ask) || bid<=0 || ask<bid ||
+         !ContinuationHistoryValid(h4,15,14400,serverNow) ||
+         !ContinuationHistoryValid(h1,38,3600,serverNow) ||
+         !ContinuationHistoryValid(m15,20,900,serverNow) ||
+         !ContinuationHistoryValid(m5,20,300,serverNow)) return sig;
       trace.Add("history","Price history","PASS","Required rate reads returned data");
       UpdateH4Bias(h4);
       if(h1[1].time > m_lastH1BarTime)
@@ -161,7 +171,7 @@ public:
             }
          }
          double pHigh = 0, pLow = 0; datetime tHigh = 0, tLow = 0;
-         for(int p = 3; p < 35; p++)
+         for(int p = 4; p < 35; p++)
          {
             if(tHigh == 0 && h1[p].high > h1[p+1].high && h1[p].high > h1[p+2].high && h1[p].high >= h1[p-1].high && h1[p].high >= h1[p-2].high) { pHigh = h1[p].high; tHigh = h1[p].time; }
             if(tLow == 0 && h1[p].low < h1[p+1].low && h1[p].low < h1[p+2].low && h1[p].low <= h1[p-1].low && h1[p].low <= h1[p-2].low) { pLow = h1[p].low; tLow = h1[p].time; }
@@ -216,17 +226,17 @@ public:
 
       if(m_breakerDir == 1 && m5[1].close > m5[1].open && m5[1].close > m_breakerMid)
       {
-         double sl = NormalizeDouble(m_breakerLow - 0.10 * atrM5, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));
+         double sl = NormalizeDouble(m_breakerLow - 0.10 * atrM5, digits);
          double risk = ask - sl;
          trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
-         if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS)); sig.beTriggerPrice = NormalizeDouble(ask + risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));  }
+         if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, digits); sig.beTriggerPrice = NormalizeDouble(ask + risk, digits);  }
       }
       else if(m_breakerDir == -1 && m5[1].close < m5[1].open && m5[1].close < m_breakerMid)
       {
-         double sl = NormalizeDouble(m_breakerHigh + 0.10 * atrM5, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));
+         double sl = NormalizeDouble(m_breakerHigh + 0.10 * atrM5, digits);
          double risk = sl - bid;
          trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
-         if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS)); sig.beTriggerPrice = NormalizeDouble(bid - risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));  }
+         if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, digits); sig.beTriggerPrice = NormalizeDouble(bid - risk, digits);  }
       }
       if(sig.valid) trace.Stage("Breaker signal valid; submission not checked yet");
       return sig;

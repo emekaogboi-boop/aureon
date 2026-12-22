@@ -56,11 +56,13 @@ class SimulationConfig:
     rr:Decimal
     max_entries_per_day:int
     consecutive_losses:int
+    freeze_points:Decimal=Decimal(0)
 
     @classmethod
     def load(cls,raw):
         fields=cls.__dataclass_fields__
-        if set(raw)!=set(fields): raise ValueError("Config must specify exactly: "+", ".join(fields))
+        if set(raw)-set(fields) or set(fields)-set(raw)-{"freeze_points"}: raise ValueError("Config must specify: "+", ".join(fields))
+        raw={"freeze_points":0,**raw}
         values={}
         for k in fields:
             v=raw[k]
@@ -75,7 +77,7 @@ class SimulationConfig:
         c=cls(**values)
         if c.symbol not in FEEDS or c.currency!="USD": raise ValueError("Only known instruments with linear USD profit and USD simulation account supported")
         positive=("point","tick_size","contract_size","min_lot","max_lot","lot_step","max_spread_points","leverage","starting_balance","risk_pct","max_open_risk_pct","daily_loss_pct","max_drawdown_pct","rr")
-        nonnegative=("min_stop_points","commission_roundtrip_per_lot","overnight_cost_per_lot_utc_day","slippage_ticks","deviation_points")
+        nonnegative=("freeze_points","min_stop_points","commission_roundtrip_per_lot","overnight_cost_per_lot_utc_day","slippage_ticks","deviation_points")
         if any(getattr(c,k)<=0 for k in positive) or any(getattr(c,k)<0 for k in nonnegative):
             raise ValueError("Invalid positive/nonnegative parameters")
         if c.risk_pct>c.max_open_risk_pct or c.max_open_risk_pct>100 or max(c.daily_loss_pct,c.max_drawdown_pct)>100 or c.max_lot<c.min_lot or c.min_lot%c.lot_step!=0 or c.slippage_ticks*c.tick_size>c.deviation_points*c.point:
