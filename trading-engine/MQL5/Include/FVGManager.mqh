@@ -8,6 +8,7 @@
 #property strict
 
 #include "FVGDetector.mqh"
+#include "RadarTrace.mqh"
 
 struct AutopsyLogEntry
 {
@@ -93,46 +94,59 @@ public:
       }
    }
 
-   bool EvaluateExecutionGate(FairValueGapStruct &fvg, double ask, double bid, int spreadPoints, string m15Bias, datetime currentDt, double &outEntry, double &outSl, double &outTp)
+   bool EvaluateExecutionGate(FairValueGapStruct &fvg, double ask, double bid, int spreadPoints, string m15Bias, datetime currentDt, double &outEntry, double &outSl, double &outTp, CRadarTrace &trace)
    {
       CheckDailyReset(currentDt);
 
+      trace.Gate("fvg_session","FVG session",!(!IsWithinSession(currentDt)),"Inside 07:00-17:00 UTC","Outside 07:00-17:00 UTC");
       if(!IsWithinSession(currentDt))
       {
+         trace.Stage("Outside 07:00-17:00 UTC");
          fvg.state = FVG_STATE_EXPIRED;
          EmitAutopsy("GATE_REJECTED_SESSION", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Outside session window");
          return false;
       }
+      trace.Gate("fvg_spread","FVG spread",!(spreadPoints > m_maxSpreadPoints),"Within manager limit","Spread exceeds manager limit");
       if(spreadPoints > m_maxSpreadPoints)
       {
+         trace.Stage("Spread exceeds manager limit");
          fvg.state = FVG_STATE_EXPIRED;
          EmitAutopsy("GATE_REJECTED_SPREAD", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Spread exceeded max allowed");
          return false;
       }
+      trace.Gate("manager_positions","Manager exposure counter",!(m_openPositionsCount >= m_maxOpenPositions),"Below internal cap","Internal exposure counter reached cap");
       if(m_openPositionsCount >= m_maxOpenPositions)
       {
+         trace.Stage("Internal exposure counter reached cap");
          EmitAutopsy("GATE_REJECTED_POSITIONS", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Max open positions reached");
          return false;
       }
+      trace.Gate("daily_count","Daily trade counter",!(m_dailyTradeCount >= m_maxTradesPerDay),"Below internal limit","Internal daily limit reached");
       if(m_dailyTradeCount >= m_maxTradesPerDay)
       {
+         trace.Stage("Internal daily limit reached");
          EmitAutopsy("GATE_REJECTED_DAILY_LIMIT", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Daily trade limit reached");
          return false;
       }
+      trace.Gate("loss_streak","Consecutive loss counter",!(m_consecutiveLosses >= m_consecutiveLossPause),"Below internal limit","Consecutive loss pause");
       if(m_consecutiveLosses >= m_consecutiveLossPause)
       {
+         trace.Stage("Consecutive loss pause");
          EmitAutopsy("GATE_REJECTED_CONSECUTIVE_LOSS", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Consecutive loss pause active");
          return false;
       }
 
+      trace.Check("bias_alignment","M15 alignment",fvg.direction==m15Bias,"Gap direction matches M15 bias","Waiting for matching M15 bias");
       if(fvg.direction == "BULLISH" && m15Bias != "BULLISH")
       {
+         trace.Stage("Waiting for matching M15 bias");
          fvg.state = FVG_STATE_INVALIDATED;
          EmitAutopsy("GATE_REJECTED_BIAS", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Bullish FVG with non-bullish M15 bias");
          return false;
       }
       if(fvg.direction == "BEARISH" && m15Bias != "BEARISH")
       {
+         trace.Stage("Waiting for matching M15 bias");
          fvg.state = FVG_STATE_INVALIDATED;
          EmitAutopsy("GATE_REJECTED_BIAS", TimeToString(fvg.created_at_utc), spreadPoints, m15Bias, "Bearish FVG with non-bearish M15 bias");
          return false;
@@ -143,7 +157,8 @@ public:
          outEntry = ask;
          outSl = fvg.bottom - 2.0;
          double risk = outEntry - outSl;
-         if(risk <= 0.0) return false;
+         trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
+         if(risk <= 0.0) { trace.Stage("Invalid stop distance"); return false; }
          outTp = outEntry + (risk * m_targetRR);
       }
       else
@@ -151,10 +166,12 @@ public:
          outEntry = bid;
          outSl = fvg.top + 2.0;
          double risk = outSl - outEntry;
-         if(risk <= 0.0) return false;
+         trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
+         if(risk <= 0.0) { trace.Stage("Invalid stop distance"); return false; }
          outTp = outEntry - (risk * m_targetRR);
       }
 
+      trace.Stage("FVG manager accepted candidate; submission not checked yet");
       fvg.state = FVG_STATE_TRADED;
       m_openPositionsCount++;
       m_dailyTradeCount++;

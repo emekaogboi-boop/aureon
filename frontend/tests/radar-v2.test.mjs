@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { validRadar, radarFresh } from "../src/lib/workspace-state.mjs";
+
+const observed = 1797854400;
+const row = (id, state = "PASS") => ({id,label:id,state,detail:"Observed"});
+const trace = (criteria, epoch = observed) => ({stage:"Observed", evaluated_epoch:epoch,criteria});
+const snapshot = {
+  schema_version:2, observed_epoch:observed, symbol:"XAUUSDm", timestamp_utc:"2026.12.21 12:00:00",
+  m15_bias:"BULLISH",h1_bias:"NEUTRAL",h4_bias:"BEARISH",
+  gates:{session_ok:true,spread_ok:true,news_ok:false},
+  strat_01:{enabled:false,fvg_present:true,direction:"BULLISH",zone_low:2000,zone_high:2001},
+  strat_02:{enabled:false,active:false,retest_touched:false,breakout_level:0},
+  strat_03:{enabled:false,active:false,m15_reacted:false,zone_mid:0},
+  evidence:{
+    gates:trace(["local","lease","news","master","tick","fvg_spread","history","session","daily_loss","open_risk","correlation"].map(id=>row(id,id==="news"?"BLOCKED":"PASS"))),
+    fvg_observation:"Ask inside zone",
+    strat_01:{availability:"News blackout",decision:trace(["liquidity_sweep","choch","displacement","midpoint_retrace","m1_confirmation"].map(id=>row(id,"NOT_IMPLEMENTED")),0)},
+    strat_02:{availability:"News blackout",decision:trace([],0)},
+    strat_03:{availability:"News blackout",decision:trace([],0)}
+  }
+};
+test("v2 accepts complete explicit decisions and distinguishes missing strategy rules",()=>{
+  assert.equal(validRadar(snapshot),true);
+  const broken=structuredClone(snapshot);
+  broken.evidence.strat_01.decision.criteria[4].state="PASS";
+  assert.equal(validRadar(broken),false);
+  broken.evidence.strat_01.decision.evaluated_epoch=observed;
+  assert.equal(validRadar(broken),false);
+});
+test("stale and future evidence is rejected even if uploaded again",()=>{
+  assert.equal(radarFresh(snapshot,(observed+35)*1000),true);
+  assert.equal(radarFresh(snapshot,(observed+35.1)*1000),false);
+  assert.equal(radarFresh(snapshot,(observed-3)*1000),false);
+  assert.equal(radarFresh({...snapshot,observed_epoch:String(observed)},observed*1000),false);
+});
+test("reject malformed, partial, duplicate or fabricated v2 evidence",()=>{
+  for (const mutate of [
+    s=>delete s.evidence,
+    s=>s.schema_version=3,
+    s=>s.evidence.gates.criteria.pop(),
+    s=>s.evidence.gates.criteria.push(s.evidence.gates.criteria[0]),
+    s=>s.evidence.gates.evaluated_epoch=observed-1,
+    s=>s.evidence.strat_03.decision.evaluated_epoch=observed+1,
+    s=>s.evidence.strat_02.decision.criteria.push(row("fake","PASS")),
+    s=>s.evidence.strat_02.decision.criteria.push(row("fake","READY")),
+  ]) {
+    const s=structuredClone(snapshot); mutate(s); assert.equal(validRadar(s),false);
+  }
+});
+test("legacy snapshots may be shown only as legacy, not v2 evidence",()=>{
+  const legacy=structuredClone(snapshot); delete legacy.schema_version; delete legacy.evidence;
+  assert.equal(radarFresh(legacy,observed*1000),true);
+  legacy.evidence=snapshot.evidence;
+  assert.equal(validRadar(legacy),false);
+});

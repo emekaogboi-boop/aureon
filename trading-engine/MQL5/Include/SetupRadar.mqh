@@ -4,6 +4,7 @@
 //|               Live Setup Radar HUD, Chart Overlays & JSON Export |
 //+------------------------------------------------------------------+
 #property strict
+#include "RadarTrace.mqh"
 
 struct SetupRadarSnapshot
 {
@@ -35,6 +36,9 @@ struct SetupRadarSnapshot
    double   s3High;
    double   s3Mid;
    bool     s3M15Reacted;
+   string   gateSummary, gateChecklist, stage1, stage2, stage3;
+   string   availability1, availability2, availability3;
+   string   checklist1, checklist2, checklist3, fvgObservation, evidenceJson;
 };
 
 class CSetupRadar
@@ -107,28 +111,19 @@ public:
          DrawZone("S3_BB", tStart, tEnd, snap.s3Low, snap.s3High, snap.s3Mid, s3Clr);
       else { ObjectDelete(0, m_prefix + "S3_BB_ZONE"); ObjectDelete(0, m_prefix + "S3_BB_MID"); }
 
-      DrawBiasBadge("LBL_M15", 14, 108, "BIAS M15: " + snap.m15Bias, BiasColor(snap.m15Bias));
-      DrawBiasBadge("LBL_H1",  175, 108, "H1: " + snap.h1Bias, BiasColor(snap.h1Bias));
-      DrawBiasBadge("LBL_H4",  305, 108, "H4: " + snap.h4Bias, BiasColor(snap.h4Bias));
-
-      string hud = StringFormat(
-         "AUREON LIVE SETUP RADAR [%s] | UTC %s\n"
-         "Gates: Session=%s | Spread=%s | News=%s\n"
-         "STRAT_01 (FVG): %s | M15=%s | Zone=%s\n"
-         "STRAT_02 (Break/Retest): %s | H1=%s | Active=%s | Retest=%s\n"
-         "STRAT_03 (Breaker): %s | H4=%s | Active=%s | M15React=%s",
-         snap.symbol, TimeToString(snap.timestampUtc, TIME_DATE | TIME_SECONDS),
-         snap.sessionOk ? "OK" : "WAIT", snap.spreadOk ? "OK" : "WIDE", snap.newsOk ? "OK" : "BLOCK",
-         snap.s1Enabled ? "ON" : "OFF", snap.m15Bias, snap.s1FvgPresent ? snap.s1FvgDir : "SCANNING",
-         snap.s2Enabled ? "ON" : "OFF", snap.h1Bias, snap.s2Active ? "YES" : "NO", snap.s2RetestTouched ? "YES" : "NO",
-         snap.s3Enabled ? "ON" : "OFF", snap.h4Bias, snap.s3Active ? "YES" : "NO", snap.s3M15Reacted ? "YES" : "NO"
-      );
+      string hud="AUREON | DEMO SETUP RADAR ["+snap.symbol+"] | UTC "+TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS)+"\n"
+         +"Bias M15: "+snap.m15Bias+" | H1 (last check): "+snap.h1Bias+" | H4 (last check): "+snap.h4Bias+"\n"
+         +"Current gates: "+snap.gateSummary+"\n"+snap.gateChecklist+"\n"
+         +"FVG: "+snap.availability1+"\nLast M5 check: "+snap.stage1+"\n"+snap.checklist1+"\nZone observation only: "+snap.fvgObservation+"\n"
+         +"Break/retest: "+snap.availability2+"\nLast M5 check: "+snap.stage2+"\n"+snap.checklist2+"\n"
+         +"Breaker: "+snap.availability3+"\nLast M5 check: "+snap.stage3+"\n"+snap.checklist3+"\n"
+         +"N/I = not implemented; N/C = not checked. Observation only.";
       Comment(hud);
 
-      string jHead = StringFormat(
-         "{\"profile_id\":\"%s\",\"account_login\":%I64d,\"account_server\":\"%s\",\"observed_epoch\":%I64d,\"symbol\":\"%s\",\"timestamp_utc\":\"%s\",\"m15_bias\":\"%s\",\"h1_bias\":\"%s\",\"h4_bias\":\"%s\",",
-         snap.profileId, snap.accountLogin, snap.accountServer, (long)TimeGMT(), snap.symbol, TimeToString(snap.timestampUtc, TIME_DATE | TIME_SECONDS), snap.m15Bias, snap.h1Bias, snap.h4Bias
-      );
+      string jHead="{\"schema_version\":2,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
+         +",\"account_server\":"+RadarQuote(snap.accountServer)+",\"observed_epoch\":"+IntegerToString((long)snap.timestampUtc)
+         +",\"symbol\":"+RadarQuote(snap.symbol)+",\"timestamp_utc\":"+RadarQuote(TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS))
+         +",\"m15_bias\":"+RadarQuote(snap.m15Bias)+",\"h1_bias\":"+RadarQuote(snap.h1Bias)+",\"h4_bias\":"+RadarQuote(snap.h4Bias)+",";
       string jGates = StringFormat(
          "\"gates\":{\"session_ok\":%s,\"spread_ok\":%s,\"news_ok\":%s},",
          BoolJson(snap.sessionOk), BoolJson(snap.spreadOk), BoolJson(snap.newsOk)
@@ -146,7 +141,7 @@ public:
          BoolJson(snap.s3Enabled), BoolJson(snap.s3Active), snap.s3Dir, snap.s3Low, snap.s3High, snap.s3Mid, BoolJson(snap.s3M15Reacted)
       );
 
-      int fh = FileOpen("aureon_setup_radar_" + m_symbol + ".json", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ);
-      if(fh != INVALID_HANDLE) { FileWriteString(fh, jHead); FileWriteString(fh, jGates); FileWriteString(fh, jS1); FileWriteString(fh, jS2); FileWriteString(fh, jS3); FileWriteString(fh, "}\n"); FileClose(fh); }
+      int fh = FileOpen("aureon_setup_radar_" + m_symbol + ".json", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ, 0, CP_UTF8);
+      if(fh != INVALID_HANDLE) { FileWriteString(fh,jHead+jGates+jS1+jS2+jS3+",\"evidence\":"+snap.evidenceJson+"}\n"); FileClose(fh); }
    }
 };

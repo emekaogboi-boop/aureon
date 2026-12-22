@@ -1,81 +1,105 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock3, Radio, MinusCircle } from "lucide-react";
-import { validRadar as validateSnapshot, radarHints } from "@/src/lib/workspace-state.mjs";
+import { CheckCircle2, Clock3, Radio, MinusCircle, ShieldAlert } from "lucide-react";
+import { radarFresh } from "@/src/lib/workspace-state.mjs";
 import { secureFetch, profileQuery } from "@/src/lib/supabase";
-import { Empty, Panel, Tag, number } from "@/src/components/ui";
+import { Empty, Panel, Tag, number, formatUtc } from "@/src/components/ui";
 
+type CriterionState = "PASS" | "WAIT" | "BLOCKED" | "NOT_EVALUATED" | "NOT_IMPLEMENTED";
+interface CriterionData { id: string; label: string; state: CriterionState; detail: string }
+interface Trace { stage: string; evaluated_epoch: number; criteria: CriterionData[] }
+interface EvidenceStrategy { availability: string; decision: Trace }
+interface Evidence {
+  gates: Trace; fvg_observation: string;
+  strat_01: EvidenceStrategy; strat_02: EvidenceStrategy; strat_03: EvidenceStrategy;
+}
 interface SymbolRadarData {
-  symbol: string; timestamp_utc: string; m15_bias: string; h1_bias: string; h4_bias: string;
+  schema_version?: number; observed_epoch: number; symbol: string; timestamp_utc: string;
+  m15_bias: string; h1_bias: string; h4_bias: string;
   gates: { session_ok: boolean; spread_ok: boolean; news_ok: boolean };
   strat_01: { enabled: boolean; fvg_present: boolean; direction: string; zone_low: number; zone_high: number };
   strat_02: { enabled: boolean; active: boolean; direction: number; breakout_level: number; retest_touched: boolean };
   strat_03: { enabled: boolean; active: boolean; direction: number; zone_mid: number; m15_reacted: boolean };
+  evidence?: Evidence;
 }
-function Criterion({ label, met, detail }: { label: string; met: boolean; detail: string }) {
-  return <div className="au-criterion"><span>{met ? <CheckCircle2 size={15} className="au-positive" /> : <Clock3 size={15} className="au-subtle" />}{label}</span><strong className={met ? "au-positive" : "au-muted"}>{detail}</strong></div>;
+const stateMeta = {
+  PASS: { label: "Passed", tone: "good", Icon: CheckCircle2 },
+  WAIT: { label: "Waiting", tone: "blue", Icon: Clock3 },
+  BLOCKED: { label: "Blocked", tone: "bad", Icon: ShieldAlert },
+  NOT_EVALUATED: { label: "Not checked", tone: "neutral", Icon: MinusCircle },
+  NOT_IMPLEMENTED: { label: "Not implemented", tone: "neutral", Icon: MinusCircle },
+} as const;
+function Criterion({ item }: { item: CriterionData }) {
+  const meta = stateMeta[item.state];
+  return <div className="au-radar-criterion"><div className="au-row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+    <span className="au-radar-label"><meta.Icon size={15} className={item.state === "PASS" ? "au-positive" : item.state === "BLOCKED" ? "au-negative" : "au-muted"} />{item.label}</span>
+    <Tag tone={meta.tone}>{meta.label}</Tag></div><p>{item.detail}</p></div>;
 }
-function validRadar(value: unknown): value is SymbolRadarData {
-  return validateSnapshot(value);
+const strategyIds = ["strat_01","strat_02","strat_03"] as const;
+const names = ["FVG scalper","Break & retest","Breaker block"];
+function LastDecision({ trace, now }: { trace: Trace; now: number }) {
+  const age = trace.evaluated_epoch ? Math.max(0, Math.floor(now/1000-trace.evaluated_epoch)) : null;
+  return <><div className="au-radar-decision"><span className="au-muted au-small">{age === null ? "No decision this cycle" : age > 360 ? "Last decision · historical" : "Last closed-M5 evaluation"}</span>
+    <strong>{trace.stage}</strong>{trace.evaluated_epoch > 0 && <span className="au-small au-muted">{formatUtc(new Date(trace.evaluated_epoch*1000).toISOString())}</span>}</div>
+    {!trace.criteria.length && <p className="au-small au-muted">No strategy criteria evaluated.</p>}
+    {trace.criteria.map(item => <Criterion key={item.id} item={item} />)}</>;
 }
 export default function LiveSetupRadarPanel({ profileId }: { profileId: string }) {
-  const [symbols, setSymbols] = useState<Record<string, SymbolRadarData>>({});
+  const [result, setResult] = useState<{ profileId: string; symbols: Record<string, SymbolRadarData>; state: string }>({ profileId: "", symbols: {}, state: "SYNCING" });
   const [selected, setSelected] = useState("");
-  const [state, setState] = useState("SYNCING");
+  const [activeStrategy, setActiveStrategy] = useState<typeof strategyIds[number]>("strat_01");
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    let active = true; let sequence = 0;
-    setSymbols({}); setState("SYNCING");
+    let active = true; let pending = false; let controller: AbortController | null = null;
     async function refresh() {
-      const run = ++sequence;
+      if (pending) return;
+      pending = true; controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 8000);
       try {
-        const data = await secureFetch("/api/setup-radar" + profileQuery(profileId));
-        if (!active || run !== sequence) return;
-        setSymbols(Object.fromEntries(Object.entries(data.symbols ?? {}).filter((entry): entry is [string, SymbolRadarData] => validRadar(entry[1]))));
-        setState(data.status ?? "AWAITING_MT5_RADAR");
+        const data = await secureFetch("/api/setup-radar" + profileQuery(profileId), { signal: controller.signal });
+        if (!active) return;
+        const symbols = data.profile_id === profileId ? Object.fromEntries(Object.entries(data.symbols ?? {}).filter(([key, val]) =>
+          (val as SymbolRadarData)?.symbol === key && radarFresh(val))) as Record<string, SymbolRadarData> : {};
+        setResult({ profileId, symbols, state: data.profile_id === profileId ? data.status ?? "AWAITING_MT5_RADAR" : "RADAR_UNAVAILABLE" });
       } catch {
-        if (active && run === sequence) { setSymbols({}); setState("RADAR_UNAVAILABLE"); }
-      }
+        if (active) setResult({ profileId, symbols: {}, state: "RADAR_UNAVAILABLE" });
+      } finally { clearTimeout(timeout); pending = false; }
     }
     refresh(); const timer = setInterval(refresh, 10000);
-    return () => { active = false; clearInterval(timer); };
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { active = false; controller?.abort(); clearInterval(timer); clearInterval(clock); };
   }, [profileId]);
-  const keys = Object.keys(symbols);
+  const symbols = result.profileId === profileId ? result.symbols : {};
+  const keys = Object.keys(symbols).filter(key => radarFresh(symbols[key], now));
   const key = keys.includes(selected) ? selected : keys[0] ?? "";
   const r = symbols[key];
-  const hints = radarHints(r);
-  const directional = (bias: string) => bias === "BULLISH" || bias === "BEARISH";
-  const status = r ? "Recent M5 snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting snapshot";
-  return <Panel title="Live setup radar" description="Criteria reported by MT5 for the selected account. A detected setup is not an order authorization." icon={<Radio size={18} />} actions={<Tag tone={r ? "good" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
-    {!r ? <Empty icon={<Radio />} title={status} description="The instrument checklist will populate when a fresh, account-verified MT5 radar snapshot arrives." /> : <div className="au-stack">
+  const evidence = r?.schema_version === 2 ? r.evidence : undefined;
+  const state = result.profileId === profileId ? result.state : "SYNCING";
+  const status = evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
+  const current = evidence?.[activeStrategy];
+  return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
+    {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">
       <div className="au-tabs" aria-label="Radar instruments">{keys.map(symbol => <button key={symbol} className="au-tab" aria-pressed={symbol === key} onClick={() => setSelected(symbol)}>{symbol}</button>)}</div>
-      <div className="au-grid-3">
-        {[["Session", r.gates.session_ok, "Open", "Closed"], ["Spread", r.gates.spread_ok, "Within limit", "Blocked"], ["News", r.gates.news_ok, "Clear", "Locked"]].map(([label, ok, yes, no]) =>
-          <div className="au-info-box au-row" style={{ justifyContent: "space-between" }} key={String(label)}><span className="au-muted au-small">{label}</span><Tag tone={ok ? "good" : "bad"}>{ok ? yes : no}</Tag></div>
-        )}
-      </div>
-      <div className="au-grid-3">
-        <section className="au-strategy"><div className="au-strategy-title"><h3>Liquidity + FVG</h3><Tag tone={r.strat_01.enabled ? "blue" : "neutral"}>{r.strat_01.enabled ? "Enabled" : "Off"}</Tag></div>
-          <div className="au-strategy-state">{hints[0]}</div>
-          <Criterion label="M15 bias" met={directional(r.m15_bias)} detail={r.m15_bias ?? "Unreported"} />
-          <Criterion label="M5 FVG" met={r.strat_01.fvg_present} detail={r.strat_01.fvg_present ? r.strat_01.direction : "Not detected"} />
-          <Criterion label="Zone" met={r.strat_01.fvg_present} detail={r.strat_01.fvg_present ? number(r.strat_01.zone_low, 5) + " – " + number(r.strat_01.zone_high, 5) : "—"} />
-          <div className="au-criterion au-muted"><span><MinusCircle size={15} />M1 confirmation</span><strong>Not reported</strong></div>
-        </section>
-        <section className="au-strategy"><div className="au-strategy-title"><h3>Break &amp; retest</h3><Tag tone={r.strat_02.enabled ? "blue" : "neutral"}>{r.strat_02.enabled ? "Enabled" : "Off"}</Tag></div>
-          <div className="au-strategy-state">{hints[1]}</div>
-          <Criterion label="H1 bias" met={directional(r.h1_bias)} detail={r.h1_bias ?? "Unreported"} />
-          <Criterion label="Structure break" met={r.strat_02.active} detail={r.strat_02.active ? number(r.strat_02.breakout_level, 5) : "Not detected"} />
-          <Criterion label="Retest touch" met={r.strat_02.retest_touched} detail={r.strat_02.retest_touched ? "Touched" : "Waiting"} />
-        </section>
-        <section className="au-strategy"><div className="au-strategy-title"><h3>Breaker block</h3><Tag tone={r.strat_03.enabled ? "blue" : "neutral"}>{r.strat_03.enabled ? "Enabled" : "Off"}</Tag></div>
-          <div className="au-strategy-state">{hints[2]}</div>
-          <Criterion label="H4 bias" met={directional(r.h4_bias)} detail={r.h4_bias ?? "Unreported"} />
-          <Criterion label="Breaker zone" met={r.strat_03.active} detail={r.strat_03.active ? number(r.strat_03.zone_mid, 5) : "Not detected"} />
-          <Criterion label="M15 reaction" met={r.strat_03.m15_reacted} detail={r.strat_03.m15_reacted ? "Detected" : "Waiting"} />
-        </section>
-      </div>
-      <p className="au-small au-muted">Snapshot: {r.timestamp_utc} UTC</p>
+      {!evidence ? <div className="au-info-box"><strong>Legacy MT5 radar</strong><p className="au-muted au-small">This EA version does not report the decision checklist. Update the demo EA to see actual waiting conditions.</p>
+        <p className="au-small">M15: {r.m15_bias} · H1: {r.h1_bias} · H4: {r.h4_bias}</p></div> : <>
+        <div className="au-radar-banner"><ShieldAlert size={20} /><div><span className="au-small au-muted">Current common gates</span><strong>{evidence.gates.stage}</strong></div></div>
+        <details className="au-radar-gates" open><summary>Execution gate checklist</summary><div className="au-grid-2">
+          {evidence.gates.criteria.map(item => <Criterion key={item.id} item={item} />)}</div></details>
+        <div className="au-radar-strategy-tabs" aria-label="Radar strategies">{strategyIds.map((id, i) => <button type="button" key={id} className="au-radar-strategy-tab" aria-pressed={activeStrategy === id} onClick={() => setActiveStrategy(id)}><strong>{names[i]}</strong><span>{evidence[id].availability}</span></button>)}</div>
+        {current && <section className="au-strategy">
+          <div className="au-strategy-title"><h3>{names[strategyIds.indexOf(activeStrategy)]}</h3><Tag tone="neutral">Demo observation</Tag></div>
+          <div className="au-strategy-state">{current.availability}</div>
+          {activeStrategy === "strat_01" && <div className="au-info-box au-stack">
+            <strong className="au-small">M5 zone observation (existing detector)</strong>
+            <span className="au-small">M15 bias: {r.m15_bias} · {evidence.fvg_observation}</span>
+            {r.strat_01.fvg_present && <span className="au-small">{r.strat_01.direction} · {number(r.strat_01.zone_low,5)} – {number(r.strat_01.zone_high,5)} · Midpoint {number((r.strat_01.zone_low+r.strat_01.zone_high)/2,5)}</span>}
+            <span className="au-muted au-small">Price location is observational, not a required retracement or confirmation.</span>
+          </div>}
+          <LastDecision trace={current.decision} now={now} />
+        </section>}
+      </>}
+      <p className="au-small au-muted">Observed: {formatUtc(new Date(r.observed_epoch*1000).toISOString())} · {Math.max(0,Math.floor(now/1000-r.observed_epoch))}s ago</p>
     </div>}
   </Panel>;
 }

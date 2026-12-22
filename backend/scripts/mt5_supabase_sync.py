@@ -192,6 +192,18 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
     atomic_write(files_dir / "aureon_demo_gate_v1.txt", lease)
 
 
+RADAR_MAX_AGE_SECONDS = 35
+
+def fresh_radar_file(raw, now_utc):
+    # Never refresh a stale file by merely re-uploading it.
+    if not isinstance(raw, dict) or type(raw.get("observed_epoch")) is not int:
+        return False
+    age = now_utc.timestamp() - raw["observed_epoch"]
+    if not -2 <= age <= RADAR_MAX_AGE_SECONDS:
+        return False
+    version = raw.get("schema_version", 1)
+    return type(version) is int and (version == 1 or (version == 2 and isinstance(raw.get("evidence"), dict)))
+
 def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: dict) -> None:
     if files_dir is None:
         return
@@ -201,13 +213,14 @@ def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: 
         if not rfile.exists():
             continue
         try:
-            raw = json.loads(rfile.read_bytes().replace(b"\x00", b"").decode("utf-8-sig", errors="ignore").strip())
-            if telemetry_identity_matches(raw, account) and raw.get("symbol") == sym:
+            # The EA writes a small JSON payload; a partial write or oversized file is ignored.
+            if rfile.stat().st_size > 65536:
+                continue
+            raw = json.loads(rfile.read_bytes().decode("utf-8-sig").strip())
+            if telemetry_identity_matches(raw, account) and raw.get("symbol") == sym and fresh_radar_file(raw, now_utc):
                 radars[sym] = raw
         except Exception:
             continue
-    if not radars:
-        return
     payload = {"updated_utc": now_utc.isoformat(), "profile_id": PROFILE_ID, "symbols": radars}
     publish_profile_state("RADAR", payload, now_utc)
 
@@ -404,7 +417,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     publish_profile_state("VERIFICATION", {k: acct_check[k] for k in (
         "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason")}, now_utc)
     publish_profile_state("NEWS", news_state, now_utc)
-    relay_setup_radar_files(files_dir, now_utc, acct_check)
+    relay_setup_radar_files(files_dir, datetime.now(timezone.utc), acct_check)
     if files_dir is not None:
         autopsy_path = files_dir / "aureon_autopsy.jsonl"
         if autopsy_path.exists():

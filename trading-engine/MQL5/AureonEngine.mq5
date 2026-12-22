@@ -68,7 +68,9 @@ int g_autopsyFileHandle=INVALID_HANDLE; datetime g_lastEvaluatedBarTime=0;
 double g_peakEquity=0.0, g_dayStartEquity=0.0, g_beTriggerStrat02=0.0, g_beTriggerStrat03=0.0;
 bool g_beMovedStrat02=false, g_beMovedStrat03=false; int g_currentDay=-1;
 bool g_bridgeAlgoEnabled=false, g_bridgeS1=false, g_bridgeS2=false, g_bridgeS3=false;
-bool g_bridgeNewsBlocked=true, g_bridgeNewsFlatten=false;
+bool g_bridgeNewsBlocked=true, g_bridgeNewsFlatten=false, g_bridgeLeaseValid=false;
+CRadarTrace g_trace1, g_trace2, g_trace3;
+datetime g_lastRadarPublished=0;
 string g_activeSymbol="";
 
 double GetActiveRiskPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpRiskPropFirmPct : InpRiskPersonalPct; }
@@ -77,9 +79,9 @@ double GetActiveDailyLossPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ?
 void RefreshBridgeGateState()
 {
    g_bridgeAlgoEnabled=false; g_bridgeS1=false; g_bridgeS2=false; g_bridgeS3=false;
-   g_bridgeNewsBlocked=true; g_bridgeNewsFlatten=false;
+   g_bridgeNewsBlocked=true; g_bridgeNewsFlatten=false; g_bridgeLeaseValid=false;
    if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
-   ReadDemoGate(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,
+   g_bridgeLeaseValid=ReadDemoGate(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,
                 g_bridgeAlgoEnabled,g_bridgeS1,g_bridgeS2,g_bridgeS3,g_bridgeNewsBlocked,g_bridgeNewsFlatten);
    if(!g_safetyController.CanExecuteOrder())
    {
@@ -171,23 +173,111 @@ void LogAutopsy(datetime utcNow, string stratId, string ev, int spreadPts, strin
 
 string BiasIntToStr(int b) { return (b==1) ? "BULLISH" : ((b==-1) ? "BEARISH" : "NEUTRAL"); }
 
-void PublishRadarSnapshot(datetime utcNow, string m15Bias, bool sessionOk, bool spreadOk, bool newsOk, bool fvgPresent, string fvgDir, double fvgLow, double fvgHigh)
+// Timer telemetry reads market state without advancing any strategy evaluator.
+// M5 decisions and current gate observations are intentionally separate.
+void AddFvgCoverage(CRadarTrace &trace)
 {
-   if(g_setupRadar==NULL || g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   trace.Add("liquidity_sweep","Liquidity sweep","NOT_IMPLEMENTED","Not required by the current entry path");
+   trace.Add("choch","CHOCH","NOT_IMPLEMENTED","Not required by the current entry path");
+   trace.Add("displacement","Displacement","NOT_IMPLEMENTED","Not required by the current entry path");
+   trace.Add("midpoint_retrace","M5 midpoint retrace","NOT_IMPLEMENTED","Current code submits at market; no retracement gate");
+   trace.Add("m1_confirmation","M1 confirmation","NOT_IMPLEMENTED","M1 refinement is not called by the entry path");
+}
+
+string StrategyRadarAvailability(bool localEnabled,bool bridgeEnabled,bool exposed,string commonBlock,bool strategySpreadOk)
+{
+   if(!localEnabled) return "Disabled in EA settings";
+   if(commonBlock!="") return commonBlock;
+   if(!bridgeEnabled) return "Not enabled by bridge";
+   if(exposed) return "Existing strategy exposure";
+   if(!strategySpreadOk) return "FVG spread gate blocked";
+   return "Eligible for next closed M5 evaluation; not an order authorization";
+}
+
+void PublishRadarSnapshot()
+{
+   if(g_setupRadar==NULL || g_safetyController==NULL) return;
+   if(!g_safetyController.IsBoundDemo())
+   {
+      g_setupRadar.ClearObjects();
+      Comment("AUREON | Radar unavailable: verified connected demo account required.");
+      return;
+   }
+   datetime utcNow=TimeGMT();
+   if(g_lastRadarPublished>0 && utcNow>=g_lastRadarPublished && utcNow-g_lastRadarPublished<5) return;
+   g_lastRadarPublished=utcNow;
    SetupRadarSnapshot snap;
    snap.profileId=InpExpectedProfileId; snap.accountLogin=InpExpectedAccountLogin; snap.accountServer=InpExpectedAccountServer;
-   snap.symbol=g_activeSymbol; snap.timestampUtc=utcNow; snap.m15Bias=m15Bias;
-   snap.h1Bias=(g_breakRetest!=NULL) ? BiasIntToStr(g_breakRetest.GetH1Bias()) : "NEUTRAL";
-   snap.h4Bias=(g_breakerBlock!=NULL) ? BiasIntToStr(g_breakerBlock.GetH4Bias()) : "NEUTRAL";
-   snap.sessionOk=sessionOk; snap.spreadOk=spreadOk; snap.newsOk=newsOk;
-   snap.s1Enabled=(InpEnableStrat01 && g_bridgeS1); snap.s1FvgPresent=fvgPresent; snap.s1FvgDir=fvgDir; snap.s1ZoneLow=fvgLow; snap.s1ZoneHigh=fvgHigh;
-   snap.s2Enabled=(InpEnableStrat02 && g_bridgeS2); snap.s2Active=(g_breakRetest!=NULL && g_breakRetest.IsSetupActive());
-   snap.s2Dir=(g_breakRetest!=NULL) ? g_breakRetest.GetSetupDir() : 0; snap.s2Level=(g_breakRetest!=NULL) ? g_breakRetest.GetBreakoutLevel() : 0.0;
-   snap.s2RetestTouched=(g_breakRetest!=NULL && g_breakRetest.IsRetestTouched());
-   snap.s3Enabled=(InpEnableStrat03 && g_bridgeS3); snap.s3Active=(g_breakerBlock!=NULL && g_breakerBlock.IsBreakerActive());
-   snap.s3Dir=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerDir() : 0; snap.s3Low=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerLow() : 0.0;
-   snap.s3High=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerHigh() : 0.0; snap.s3Mid=(g_breakerBlock!=NULL) ? g_breakerBlock.GetBreakerMid() : 0.0;
-   snap.s3M15Reacted=(g_breakerBlock!=NULL && g_breakerBlock.IsM15Reacted());
+   snap.symbol=g_activeSymbol; snap.timestampUtc=utcNow;
+   MqlRates m15[], m5[]; ArraySetAsSeries(m15,true); ArraySetAsSeries(m5,true);
+   bool historyOk=(CopyRates(g_activeSymbol,PERIOD_M15,1,100,m15)>0 && CopyRates(g_activeSymbol,PERIOD_M5,1,20,m5)>=3);
+   snap.m15Bias=historyOk?g_marketStructure.DetermineM15Bias(m15):"NEUTRAL";
+   FairValueGapStruct bFvg[];
+   if(historyOk) g_fvgDetector.DetectFVGs(m5,"BID","M5",bFvg);
+   snap.s1FvgPresent=ArraySize(bFvg)>0;
+   snap.s1FvgDir=snap.s1FvgPresent?bFvg[0].direction:"NONE";
+   snap.s1ZoneLow=snap.s1FvgPresent?bFvg[0].bottom:0.0;
+   snap.s1ZoneHigh=snap.s1FvgPresent?bFvg[0].top:0.0;
+   snap.h1Bias=BiasIntToStr(g_breakRetest.GetH1Bias());
+   snap.h4Bias=BiasIntToStr(g_breakerBlock.GetH4Bias());
+   snap.s1Enabled=InpEnableStrat01 && g_bridgeS1;
+   snap.s2Enabled=InpEnableStrat02 && g_bridgeS2; snap.s2Active=g_breakRetest.IsSetupActive();
+   snap.s2Dir=g_breakRetest.GetSetupDir(); snap.s2Level=g_breakRetest.GetBreakoutLevel(); snap.s2RetestTouched=g_breakRetest.IsRetestTouched();
+   snap.s3Enabled=InpEnableStrat03 && g_bridgeS3; snap.s3Active=g_breakerBlock.IsBreakerActive();
+   snap.s3Dir=g_breakerBlock.GetBreakerDir(); snap.s3Low=g_breakerBlock.GetBreakerLow(); snap.s3High=g_breakerBlock.GetBreakerHigh(); snap.s3Mid=g_breakerBlock.GetBreakerMid(); snap.s3M15Reacted=g_breakerBlock.IsM15Reacted();
+
+   MqlTick tick;
+   bool tickRead=SymbolInfoTick(g_activeSymbol,tick) && tick.bid>0.0 && tick.ask>=tick.bid;
+   long tickAge=tickRead?(long)TimeTradeServer()-(long)tick.time:-1;
+   bool tickOk=tickRead && tickAge>=0 && tickAge<=InpMaxTickAgeSec;
+   bool localOk=g_safetyController.CanExecuteOrder();
+   snap.sessionOk=g_marketData.IsWithinSession(utcNow);
+   snap.spreadOk=tickOk && g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints());
+   snap.newsOk=InpEnableNewsGuard && g_bridgeLeaseValid && !g_bridgeNewsBlocked && g_newsGuard!=NULL && !g_newsGuard.IsEntryBlocked(TimeTradeServer());
+   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   MqlDateTime day; TimeToStruct(utcNow,day);
+   bool dailyKnown=(g_currentDay==day.day_of_year && g_dayStartEquity>0.0 && equity>0.0);
+   bool dailyOk=dailyKnown && !g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity);
+   bool openRiskOk=equity>0.0 && GetGlobalOpenRiskPct(g_activeSymbol,equity)<InpMaxOpenRiskPct;
+   bool correlationOk=!IsUSIndexBlockedByCorrelation(g_activeSymbol);
+   string commonBlock="";
+   if(!localOk) commonBlock="Local demo arm or trade permission locked";
+   else if(!g_bridgeLeaseValid) commonBlock="Bridge lease missing, stale or invalid";
+   else if(!snap.newsOk) commonBlock="News blackout or unavailable calendar";
+   else if(!g_bridgeAlgoEnabled) commonBlock="Master entry gate paused";
+   else if(!tickOk) commonBlock="Waiting for fresh market tick";
+   else if(!historyOk) commonBlock="Waiting for M5 / M15 history";
+   else if(!dailyKnown) commonBlock="Waiting for EA daily baseline";
+   else if(!dailyOk) commonBlock="Daily loss limit reached";
+   else if(!openRiskOk) commonBlock="Maximum open risk reached";
+   else if(!snap.sessionOk) commonBlock="Outside instrument session";
+   else if(!correlationOk) commonBlock="US index correlation cap";
+   CRadarTrace gates;
+   gates.Reset(utcNow,commonBlock==""?"Observed common gates clear; EA rechecks before submission":commonBlock);
+   gates.Add("local","Local demo permission",localOk?"PASS":"BLOCKED",localOk?"Demo account armed with terminal permissions":"Local arm or terminal permission locked");
+   gates.Add("lease","Bridge lease",g_bridgeLeaseValid?"PASS":"BLOCKED",g_bridgeLeaseValid?"Account-bound lease valid":"Missing, stale or invalid");
+   gates.Add("news","News blackout",snap.newsOk?"PASS":"BLOCKED",snap.newsOk?"Bridge and native calendar clear":"Blackout, guard disabled or unavailable feed");
+   gates.Add("master","Master entry gate",g_bridgeAlgoEnabled?"PASS":"BLOCKED",g_bridgeAlgoEnabled?"Effective entry gate enabled":"Paused or safety locked");
+   gates.Add("tick","Price tick",tickOk?"PASS":"BLOCKED",tickOk?"Fresh quote":"No fresh quote");
+   gates.Add("fvg_spread","FVG spread only",!tickOk?"NOT_EVALUATED":snap.spreadOk?"PASS":"BLOCKED",!tickOk?"No fresh quote":snap.spreadOk?"Within FVG outer spread limit":"FVG outer spread limit exceeded");
+   gates.Add("history","Rate history",historyOk?"PASS":"WAIT",historyOk?"M5 and M15 reads available":"Waiting for price history");
+   gates.Add("session","Instrument session",snap.sessionOk?"PASS":"BLOCKED",snap.sessionOk?"Within session":"Outside instrument session");
+   gates.Add("daily_loss","Daily loss",!dailyKnown?"NOT_EVALUATED":dailyOk?"PASS":"BLOCKED",!dailyKnown?"EA daily baseline not reset yet":dailyOk?"Below current daily loss threshold":"Daily loss limit reached");
+   gates.Add("open_risk","Open risk",openRiskOk?"PASS":"BLOCKED",openRiskOk?"Below configured EA open-risk cap":"Open risk cap reached or equity unavailable");
+   gates.Add("correlation","Index correlation",correlationOk?"PASS":"BLOCKED",correlationOk?"No index correlation block":"US index correlation cap");
+   snap.availability1=StrategyRadarAvailability(InpEnableStrat01,g_bridgeS1,HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG"),commonBlock,snap.spreadOk);
+   snap.availability2=StrategyRadarAvailability(InpEnableStrat02,g_bridgeS2,HasStrategyExposure(g_activeSymbol,"STRAT_02_BR"),commonBlock,true);
+   snap.availability3=StrategyRadarAvailability(InpEnableStrat03,g_bridgeS3,HasStrategyExposure(g_activeSymbol,"STRAT_03_BB"),commonBlock,true);
+   snap.gateSummary=gates.Hud();
+   snap.gateChecklist=gates.Checklist();
+   snap.stage1=g_trace1.DecisionHud(); snap.stage2=g_trace2.DecisionHud(); snap.stage3=g_trace3.DecisionHud();
+   snap.checklist1=g_trace1.Checklist(); snap.checklist2=g_trace2.Checklist(); snap.checklist3=g_trace3.Checklist();
+   string location="Price location not evaluated";
+   if(historyOk && !snap.s1FvgPresent) location="No BID-side gap detected by existing scanner";
+   else if(snap.s1FvgPresent && tickOk)
+      location=tick.ask>snap.s1ZoneHigh?"Ask above zone":tick.ask<snap.s1ZoneLow?"Ask below zone":"Ask inside zone";
+   snap.fvgObservation=location;
+   snap.evidenceJson="{\"gates\":"+gates.Json()+",\"fvg_observation\":"+RadarQuote(location)+",\"strat_01\":{\"availability\":"+RadarQuote(snap.availability1)+",\"decision\":"+g_trace1.Json()+"},\"strat_02\":{\"availability\":"+RadarQuote(snap.availability2)+",\"decision\":"+g_trace2.Json()+"},\"strat_03\":{\"availability\":"+RadarQuote(snap.availability3)+",\"decision\":"+g_trace3.Json()+"}}";
    g_setupRadar.Publish(snap);
 }
 
@@ -212,18 +302,17 @@ int OnInit()
    g_peakEquity=AccountInfoDouble(ACCOUNT_EQUITY); g_dayStartEquity=g_peakEquity;
    g_autopsyFileHandle=FileOpen("aureon_autopsy.jsonl",FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    datetime initUtc=g_marketData.GetCurrentUTCTime();
+   // Preserve the original history warm-up before strategy initialization.
    MqlRates iM15[], iM5[]; ArraySetAsSeries(iM15,true); ArraySetAsSeries(iM5,true);
-   string initBias="NEUTRAL"; bool initFvg=false; string initFvgDir="NONE"; double initLow=0.0, initHigh=0.0;
-   if(CopyRates(g_activeSymbol,PERIOD_M15,1,100,iM15)>0 && CopyRates(g_activeSymbol,PERIOD_M5,1,20,iM5)>0)
-   {
-      initBias=g_marketStructure.DetermineM15Bias(iM15);
-      FairValueGapStruct iB[], iA[]; string sb="BID", sa="ASK", tf="M5";
-      g_fvgDetector.DetectFVGs(iM5,sb,tf,iB); g_fvgDetector.DetectFVGs(iM5,sa,tf,iA);
-      if(ArraySize(iB)>0) { initFvg=true; initFvgDir=iB[0].direction; initLow=iB[0].bottom; initHigh=iB[0].top; }
-   }
-   if(g_breakRetest!=NULL) g_breakRetest.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
-   if(g_breakerBlock!=NULL) g_breakerBlock.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK));
-   PublishRadarSnapshot(initUtc,initBias,g_marketData.IsWithinSession(initUtc),g_riskStrat01.ValidateSpread(g_marketData.GetSpreadPoints()),!g_bridgeNewsBlocked,initFvg,initFvgDir,initLow,initHigh);
+   CopyRates(g_activeSymbol,PERIOD_M15,1,100,iM15);
+   CopyRates(g_activeSymbol,PERIOD_M5,1,20,iM5);
+   CRadarTrace initTrace;
+   if(g_breakRetest!=NULL) g_breakRetest.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK),initTrace);
+   if(g_breakerBlock!=NULL) g_breakerBlock.Evaluate(initUtc,SymbolInfoDouble(g_activeSymbol,SYMBOL_BID),SymbolInfoDouble(g_activeSymbol,SYMBOL_ASK),initTrace);
+   g_trace1.Reset(0,"Not evaluated yet"); AddFvgCoverage(g_trace1);
+   g_trace2.Reset(0,"Not evaluated yet"); g_trace3.Reset(0,"Not evaluated yet");
+   g_lastRadarPublished=0;
+   PublishRadarSnapshot();
    return INIT_SUCCEEDED;
 }
 
@@ -258,6 +347,10 @@ void OnTick()
    datetime barTime=iTime(g_activeSymbol,PERIOD_M5,1);
    if(barTime==g_lastEvaluatedBarTime) return;
    g_lastEvaluatedBarTime=barTime;
+   g_trace1.Reset(0,"Not evaluated on this M5 cycle"); AddFvgCoverage(g_trace1);
+   g_trace2.Reset(0,"Not evaluated on this M5 cycle");
+   g_trace3.Reset(0,"Not evaluated on this M5 cycle");
+
 
    RefreshBridgeGateState();
    datetime utcNow=g_marketData.GetCurrentUTCTime(); MqlDateTime mdt; TimeToStruct(utcNow,mdt);
@@ -270,33 +363,34 @@ void OnTick()
    string bias=g_marketStructure.DetermineM15Bias(m15);
    FairValueGapStruct bFvg[], aFvg[]; string sB="BID", sA="ASK", tf="M5";
    g_fvgDetector.DetectFVGs(m5,sB,tf,bFvg); g_fvgDetector.DetectFVGs(m5,sA,tf,aFvg);
-   bool fvgPresent=(ArraySize(bFvg)>0);
-   string fvgDir=fvgPresent ? bFvg[0].direction : "NONE";
-   double fvgLow=fvgPresent ? bFvg[0].bottom : 0.0;
-   double fvgHigh=fvgPresent ? bFvg[0].top : 0.0;
-
-   if(!g_bridgeAlgoEnabled) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,bias); return; }
-   if(!newsOk) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,bias); return; }
+   if(!g_bridgeAlgoEnabled) { LogAutopsy(utcNow,"PORTFOLIO_ALL","bridge_gate_halted",spreadPts,bias); return; }
+   if(!newsOk) { LogAutopsy(utcNow,"PORTFOLIO_ALL","BLOCKED_BY_HIGH_IMPACT_NEWS",spreadPts,bias); return; }
 
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity>g_peakEquity) g_peakEquity=equity;
    if(mdt.day_of_year!=g_currentDay) { g_currentDay=mdt.day_of_year; g_dayStartEquity=equity; }
-   if(g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
-   if(InpAccountProfile==PROFILE_PROP_FIRM && g_riskStrat01.CheckMaxDrawdown(g_peakEquity,equity)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
-   if(GetGlobalOpenRiskPct(g_activeSymbol,equity)>=InpMaxOpenRiskPct) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,bias); return; }
-   if(!sessionOk) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); return; }
-   if(IsUSIndexBlockedByCorrelation(g_activeSymbol)) { PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh); LogAutopsy(utcNow,"PORTFOLIO_ALL","us_index_correlation_cap",spreadPts,bias); return; }
+   if(g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity)) { return; }
+   if(InpAccountProfile==PROFILE_PROP_FIRM && g_riskStrat01.CheckMaxDrawdown(g_peakEquity,equity)) { return; }
+   if(GetGlobalOpenRiskPct(g_activeSymbol,equity)>=InpMaxOpenRiskPct) { LogAutopsy(utcNow,"PORTFOLIO_ALL","max_open_risk_blocked",spreadPts,bias); return; }
+   if(!sessionOk) { return; }
+   if(IsUSIndexBlockedByCorrelation(g_activeSymbol)) { LogAutopsy(utcNow,"PORTFOLIO_ALL","us_index_correlation_cap",spreadPts,bias); return; }
 
    if(InpEnableStrat01 && g_bridgeS1 && !HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG") && spreadOk)
    {
+      g_trace1.Reset(utcNow,"Waiting for M5 BID-side gap"); AddFvgCoverage(g_trace1);
+      g_trace1.Check("fvg","M5 BID-side gap",ArraySize(bFvg)>0,"Existing detector returned a bullish candidate","No candidate from current detector");
       for(int i=0; i<ArraySize(bFvg); i++)
       {
          double entry=0, sl=0, tp=0;
-         if(g_fvgManager.EvaluateExecutionGate(bFvg[i],latestTick.ask,latestTick.bid,spreadPts,bias,utcNow,entry,sl,tp))
+         if(g_fvgManager.EvaluateExecutionGate(bFvg[i],latestTick.ask,latestTick.bid,spreadPts,bias,utcNow,entry,sl,tp,g_trace1))
          {
             double lots=g_riskStrat01.CalculateLotSize(equity,entry,sl);
-            if(!CanSubmitStrategy(1)) return;
+            g_trace1.Check("lot_size","Calculated lot size",lots>0.0,"Positive calculated volume","Non-positive calculated volume");
+            if(!CanSubmitStrategy(1)) { g_trace1.Add("submission","Final entry gate","BLOCKED","Final safety gate rejected submission"); g_trace1.Stage("Final entry gate blocked"); return; }
+            g_trace1.Add("submission","Final entry gate","PASS","Safety checks passed at submission time");
             bool ok=(bFvg[i].direction=="BULLISH") ? g_executionEngine.Buy(g_activeSymbol,lots,latestTick.ask,sl,tp,"STRAT_01_FVG") : g_executionEngine.Sell(g_activeSymbol,lots,latestTick.bid,sl,tp,"STRAT_01_FVG");
+            g_trace1.Add("execution","Broker execution",ok?"PASS":"BLOCKED",ok?"Entry fill confirmed":"Entry not confirmed");
+            g_trace1.Stage(ok?"Entry fill confirmed on last evaluation":"Entry not confirmed on last evaluation");
             if(ok) LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_filled",spreadPts,bias);
             else { LogAutopsy(utcNow,"STRAT_01_LIQUIDITY_CHOCH_FVG","entry_not_confirmed",spreadPts,bias); return; }
             break;
@@ -305,29 +399,36 @@ void OnTick()
    }
    if(InpEnableStrat02 && g_bridgeS2 && !HasStrategyExposure(g_activeSymbol,"STRAT_02_BR"))
    {
-      BreakRetestSignal s2=g_breakRetest.Evaluate(utcNow,latestTick.bid,latestTick.ask);
+      BreakRetestSignal s2=g_breakRetest.Evaluate(utcNow,latestTick.bid,latestTick.ask,g_trace2);
       if(s2.valid)
       {
          double lots=g_riskStrat02.CalculateLotSize(equity,s2.entryPrice,s2.stopLoss);
-         if(!CanSubmitStrategy(2)) return;
+         g_trace2.Check("lot_size","Calculated lot size",lots>0.0,"Positive calculated volume","Non-positive calculated volume");
+         if(!CanSubmitStrategy(2)) { g_trace2.Add("submission","Final entry gate","BLOCKED","Final safety gate rejected submission"); g_trace2.Stage("Final entry gate blocked"); return; }
+         g_trace2.Add("submission","Final entry gate","PASS","Safety checks passed at submission time");
          bool ok=(s2.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR") : g_executionEngine.Sell(g_activeSymbol,lots,s2.entryPrice,s2.stopLoss,s2.takeProfit,"STRAT_02_BR");
+         g_trace2.Add("execution","Broker execution",ok?"PASS":"BLOCKED",ok?"Entry fill confirmed":"Entry not confirmed");
+         g_trace2.Stage(ok?"Entry fill confirmed on last evaluation":"Entry not confirmed on last evaluation");
          if(ok) { g_beTriggerStrat02=s2.beTriggerPrice; g_beMovedStrat02=false; LogAutopsy(utcNow,"STRAT_02_BREAK_RETEST","entry_filled",spreadPts,bias); }
          else { LogAutopsy(utcNow,"STRAT_02_BREAK_RETEST","entry_not_confirmed",spreadPts,bias); return; }
       }
    }
    if(InpEnableStrat03 && g_bridgeS3 && !HasStrategyExposure(g_activeSymbol,"STRAT_03_BB"))
    {
-      BreakerSignal s3=g_breakerBlock.Evaluate(utcNow,latestTick.bid,latestTick.ask);
+      BreakerSignal s3=g_breakerBlock.Evaluate(utcNow,latestTick.bid,latestTick.ask,g_trace3);
       if(s3.valid)
       {
          double lots=g_riskStrat03.CalculateLotSize(equity,s3.entryPrice,s3.stopLoss);
-         if(!CanSubmitStrategy(3)) return;
+         g_trace3.Check("lot_size","Calculated lot size",lots>0.0,"Positive calculated volume","Non-positive calculated volume");
+         if(!CanSubmitStrategy(3)) { g_trace3.Add("submission","Final entry gate","BLOCKED","Final safety gate rejected submission"); g_trace3.Stage("Final entry gate blocked"); return; }
+         g_trace3.Add("submission","Final entry gate","PASS","Safety checks passed at submission time");
          bool ok=(s3.direction==1) ? g_executionEngine.Buy(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB") : g_executionEngine.Sell(g_activeSymbol,lots,s3.entryPrice,s3.stopLoss,s3.takeProfit,"STRAT_03_BB");
+         g_trace3.Add("execution","Broker execution",ok?"PASS":"BLOCKED",ok?"Entry fill confirmed":"Entry not confirmed");
+         g_trace3.Stage(ok?"Entry fill confirmed on last evaluation":"Entry not confirmed on last evaluation");
          if(ok) { g_beTriggerStrat03=s3.beTriggerPrice; g_beMovedStrat03=false; LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_filled",spreadPts,bias); }
          else { LogAutopsy(utcNow,"STRAT_03_BREAKER_BLOCK","entry_not_confirmed",spreadPts,bias); return; }
       }
    }
-   PublishRadarSnapshot(utcNow,bias,sessionOk,spreadOk,newsOk,fvgPresent,fvgDir,fvgLow,fvgHigh);
    LogAutopsy(utcNow,"PORTFOLIO_ALL","tick_evaluated",spreadPts,bias);
 }
-void OnTimer() { RefreshBridgeGateState(); }
+void OnTimer() { RefreshBridgeGateState(); PublishRadarSnapshot(); }

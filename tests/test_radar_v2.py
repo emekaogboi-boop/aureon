@@ -1,0 +1,53 @@
+"""Read-only bridge and source invariants, no real MT5/Supabase access."""
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+from backend.scripts import mt5_supabase_sync as bridge
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class RadarTests(unittest.TestCase):
+    def test_relay_fresh_identity_only_and_clear_stale(self):
+        now = datetime.fromtimestamp(1797854400, timezone.utc)
+        account = {"verified":True,"mt5_login":123,"mt5_server":"Demo"}
+        raw = {"schema_version":2,"profile_id":"demo-a","account_login":123,
+               "account_server":"Demo","symbol":"XAUUSDm","observed_epoch":int(now.timestamp()),"evidence":{}}
+        with tempfile.TemporaryDirectory() as d, patch.multiple(bridge, PROFILE_ID="demo-a", SYMBOLS=["XAUUSDm"]), patch.object(bridge,"publish_profile_state") as publish:
+            f = Path(d)/"aureon_setup_radar_XAUUSDm.json"
+            f.write_text(json.dumps(raw))
+            bridge.relay_setup_radar_files(Path(d),now,account)
+            self.assertEqual(publish.call_args.args[1]["symbols"],{"XAUUSDm":raw})
+            for bad in ({**raw,"observed_epoch":raw["observed_epoch"]-36},
+                        {**raw,"observed_epoch":raw["observed_epoch"]+3},
+                        {**raw,"profile_id":"demo-b"},{**raw,"account_login":456},
+                        {**raw,"schema_version":3},{**raw,"evidence":None}):
+                f.write_text(json.dumps(bad))
+                bridge.relay_setup_radar_files(Path(d),now,account)
+                self.assertEqual(publish.call_args.args[1]["symbols"],{})
+            f.write_text('{"partial":')
+            bridge.relay_setup_radar_files(Path(d),now,account)
+            self.assertEqual(publish.call_args.args[1]["symbols"],{})
+
+    def test_observation_timer_never_calls_trade_evaluators(self):
+        text = (ROOT/"trading-engine/MQL5/AureonEngine.mq5").read_text()
+        observer = text.split("void PublishRadarSnapshot()",1)[1].split("int OnInit()",1)[0]
+        for call in (".Evaluate(", ".EvaluateExecutionGate(", ".Buy(", ".Sell(", "CanSubmitStrategy(", ".CloseAllForSymbol(", ".CancelPendingForSymbol("):
+            self.assertNotIn(call,observer)
+        self.assertIn("if(!g_safetyController.IsBoundDemo())",observer)
+        self.assertIn("utcNow-g_lastRadarPublished<5",observer)
+        self.assertIn("void OnTimer() { RefreshBridgeGateState(); PublishRadarSnapshot(); }",text)
+        self.assertEqual(text.count("if(!CanSubmitStrategy("),3)
+
+    def test_current_fvg_gaps_are_explicit_not_fabricated(self):
+        text = (ROOT/"trading-engine/MQL5/AureonEngine.mq5").read_text()
+        for criterion in ("liquidity_sweep","choch","displacement","midpoint_retrace","m1_confirmation"):
+            self.assertIn('trace.Add("'+criterion+'"',text)
+        coverage = text.split("void AddFvgCoverage",1)[1].split("string StrategyRadarAvailability",1)[0]
+        self.assertEqual(coverage.count('"NOT_IMPLEMENTED"'),5)
+        self.assertNotIn('"PASS"',coverage)
+
+if __name__ == "__main__":
+    unittest.main()

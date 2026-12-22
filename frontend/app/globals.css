@@ -246,3 +246,21 @@ svg { flex-shrink: 0; }
 }
 @media (max-width: 375px) { .au-form-grid { grid-template-columns: minmax(0,1fr); } .au-metric-icon { display: none; } }
 @media (max-width: 680px) { .au-mobile-nav .au-nav-label { display: inline; } }
+
+/* Live radar: current locks are deliberately separate from historical decisions. */
+.au-radar-banner { display:flex; align-items:flex-start; gap:12px; border:1px solid var(--border); background:var(--raised); border-radius:10px; padding:14px; }
+.au-radar-banner > svg { color:var(--accent); flex:none; }
+.au-radar-banner strong,.au-radar-decision strong { display:block; margin-top:4px; font-size:14px; overflow-wrap:anywhere; }
+.au-radar-gates { border:1px solid var(--border); border-radius:10px; padding:12px; }
+.au-radar-gates summary { font-size:13px; font-weight:650; cursor:pointer; margin-bottom:8px; }
+.au-radar-criterion { border-top:1px solid var(--border); padding:9px 0 3px; min-width:0; }
+.au-radar-label { display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; overflow-wrap:anywhere; }
+.au-radar-label svg { flex:none; }
+.au-radar-criterion p { font-size:12px; margin:5px 0 0; color:var(--muted); overflow-wrap:anywhere; }
+.au-radar-strategy-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.au-radar-strategy-tab { text-align:left; color:var(--text); background:var(--raised); border:1px solid var(--border); border-radius:9px; padding:12px; cursor:pointer; min-width:0; }
+.au-radar-strategy-tab[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); }
+.au-radar-strategy-tab strong { display:block; font-size:13px; }
+.au-radar-strategy-tab span { display:block; color:var(--muted); font-size:11px; margin-top:6px; overflow-wrap:anywhere; }
+.au-radar-decision { border-left:3px solid var(--accent); padding:10px 12px; background:var(--surface); border-radius:0 8px 8px 0; }
+@media(max-width:680px) { .au-radar-strategy-tabs { grid-template-columns:minmax(0,1fr); } }

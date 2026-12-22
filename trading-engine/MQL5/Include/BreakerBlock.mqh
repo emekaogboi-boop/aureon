@@ -4,6 +4,7 @@
 //|           STRAT_03_BREAKER_BLOCK — Failed Order Block Reversal   |
 //+------------------------------------------------------------------+
 #property strict
+#include "RadarTrace.mqh"
 
 struct BreakerSignal
 {
@@ -115,9 +116,10 @@ public:
    bool IsM15Reacted() const { return m_m15Reacted; }
    int GetH4Bias() const { return m_h4Bias; }
 
-   BreakerSignal Evaluate(datetime utcNow, double bid, double ask)
+   BreakerSignal Evaluate(datetime utcNow, double bid, double ask, CRadarTrace &trace)
    {
       BreakerSignal sig; sig.valid = false; sig.strategyId = "STRAT_03_BREAKER_BLOCK"; sig.riskPct = m_riskPct;
+      trace.Reset(utcNow,"Waiting for H4 / H1 / M15 / M5 history");
       MqlDateTime dt; TimeToStruct(utcNow, dt);
       if(dt.day_of_year != m_currentDayOfYear) { m_currentDayOfYear = dt.day_of_year; m_tradesToday = 0; }
 
@@ -128,6 +130,7 @@ public:
       if(CopyRates(m_symbol, PERIOD_M15, 0, 30, m15) < 20) return sig;
       if(CopyRates(m_symbol, PERIOD_M5, 0, 25, m5) < 20) return sig;
 
+      trace.Add("history","Price history","PASS","Required rate reads returned data");
       UpdateH4Bias(h4);
       if(h1[1].time > m_lastH1BarTime)
       {
@@ -169,13 +172,15 @@ public:
          }
       }
 
-      if(!m_breakerActive) return sig;
-      if((m_breakerDir == 1 && m_h4Bias != 1) || (m_breakerDir == -1 && m_h4Bias != -1)) { m_breakerActive = false; return sig; }
+      trace.Check("bias","H4 bias",m_h4Bias!=0,"Directional H4 bias","Waiting for directional H4 bias");
+      trace.Check("breaker","H1 breaker conversion",m_breakerActive,"Active converted order block","Waiting for H1 breaker conversion");
+      if(!m_breakerActive) { trace.Stage(m_h4Bias==0?"Waiting for H4 bias":"Waiting for H1 breaker conversion"); return sig; }
+      if((m_breakerDir == 1 && m_h4Bias != 1) || (m_breakerDir == -1 && m_h4Bias != -1)) { m_breakerActive = false; trace.Stage("Breaker invalidated by H4 bias"); return sig; }
 
       if(m15[1].time > m_lastM15BarTime && m15[0].time > m_convertedTime)
       {
          m_lastM15BarTime = m15[1].time;
-         if(++m_m15BarsSinceConv > 12 && !m_m15Reacted) { m_breakerActive = false; return sig; }
+         if(++m_m15BarsSinceConv > 12 && !m_m15Reacted) { m_breakerActive = false; trace.Stage("Breaker reaction expired"); return sig; }
          double atrM15 = ComputeATR(m15, 1, 14);
          if(atrM15 > 0.0 && !m_m15Reacted && m15[1].low <= m_breakerHigh && m15[1].high >= m_breakerLow && MathAbs(m15[1].close - m15[1].open) >= 0.50 * atrM15)
          {
@@ -185,23 +190,34 @@ public:
       }
 
       double atrM5 = ComputeATR(m5, 1, 14);
-      if(!m_m15Reacted || m5[0].time <= m_convertedTime || atrM5 <= 0.0) return sig;
+      trace.Check("reaction","M15 reaction",m_m15Reacted,"Zone reaction meets rule","Waiting for M15 reaction at breaker zone");
+      trace.Check("m5_data","M5 candle and ATR",m5[0].time>m_convertedTime && atrM5>0.0,"M5 data valid after conversion","Waiting for M5 data after conversion");
+      if(!m_m15Reacted || m5[0].time <= m_convertedTime || atrM5 <= 0.0) { trace.Stage(!m_m15Reacted?"Breaker armed; waiting for M15 reaction":"Waiting for valid M5 candle and ATR"); return sig; }
 
       bool canTrade = (m_tradesToday < m_maxTradesPerDay) && ((ask - bid) <= m_maxSpreadPrice) && (m_lastSignalTime == 0 || (utcNow - m_lastSignalTime) >= m_cooldownSec);
-      if(!canTrade) return sig;
+      trace.Gate("trade_limit","Daily trade limit",m_tradesToday<m_maxTradesPerDay,"Below limit","Daily limit reached");
+      trace.Gate("spread","Strategy spread",(ask-bid)<=m_maxSpreadPrice,"Within price spread limit","Spread too wide");
+      trace.Gate("cooldown","Cooldown",m_lastSignalTime==0 || utcNow-m_lastSignalTime>=m_cooldownSec,"Cooldown clear","Waiting for cooldown");
+      if(!canTrade) { trace.Stage("Blocked by strategy trade limit, spread or cooldown"); return sig; }
+      bool candleOk=(m_breakerDir==1 && m5[1].close>m5[1].open && m5[1].close>m_breakerMid) || (m_breakerDir==-1 && m5[1].close<m5[1].open && m5[1].close<m_breakerMid);
+      trace.Check("confirmation","M5 confirmation",candleOk,"Directional close beyond midpoint","Waiting for M5 close beyond midpoint");
+      trace.Stage(candleOk?"Checking stop distance":"M15 reaction confirmed; waiting for M5 close beyond midpoint");
 
       if(m_breakerDir == 1 && m5[1].close > m5[1].open && m5[1].close > m_breakerMid)
       {
          double sl = NormalizeDouble(m_breakerLow - 0.10 * atrM5, _Digits);
          double risk = ask - sl;
+         trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
          if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(ask + risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_breakerActive = false; }
       }
       else if(m_breakerDir == -1 && m5[1].close < m5[1].open && m5[1].close < m_breakerMid)
       {
          double sl = NormalizeDouble(m_breakerHigh + 0.10 * atrM5, _Digits);
          double risk = sl - bid;
+         trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
          if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(bid - risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_breakerActive = false; }
       }
+      if(sig.valid) trace.Stage("Breaker signal valid; submission not checked yet");
       return sig;
    }
 };

@@ -20,7 +20,7 @@ const bool = v => typeof v === "boolean";
 const finite = v => typeof v === "number" && Number.isFinite(v);
 const bias = v => ["BULLISH","BEARISH","NEUTRAL"].includes(v);
 const directional = v => v === "BULLISH" || v === "BEARISH";
-export function validRadar(r) {
+function legacyRadarShape(r) {
   return !!r && typeof r.symbol === "string" && typeof r.timestamp_utc === "string" &&
     bias(r.m15_bias) && bias(r.h1_bias) && bias(r.h4_bias) &&
     !!r.gates && bool(r.gates.session_ok) && bool(r.gates.spread_ok) && bool(r.gates.news_ok) &&
@@ -28,6 +28,40 @@ export function validRadar(r) {
     typeof r.strat_01.direction === "string" && finite(r.strat_01.zone_low) && finite(r.strat_01.zone_high) &&
     !!r.strat_02 && bool(r.strat_02.enabled) && bool(r.strat_02.active) && bool(r.strat_02.retest_touched) && finite(r.strat_02.breakout_level) &&
     !!r.strat_03 && bool(r.strat_03.enabled) && bool(r.strat_03.active) && bool(r.strat_03.m15_reacted) && finite(r.strat_03.zone_mid);
+}
+const states = new Set(["PASS", "WAIT", "BLOCKED", "NOT_EVALUATED", "NOT_IMPLEMENTED"]);
+const gateIds = ["local","lease","news","master","tick","fvg_spread","history","session","daily_loss","open_risk","correlation"];
+const missingFvg = ["liquidity_sweep","choch","displacement","midpoint_retrace","m1_confirmation"];
+const bounded = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
+export const RADAR_MAX_AGE_SECONDS = 35;
+function validTrace(t, observed) {
+  if (!t || !Number.isInteger(t.evaluated_epoch) || t.evaluated_epoch < 0 || t.evaluated_epoch > observed ||
+      !bounded(t.stage, 220) || !Array.isArray(t.criteria) || t.criteria.length > 32) return false;
+  const ids = new Set();
+  for (const c of t.criteria) {
+    if (!c || !bounded(c.id, 64) || ids.has(c.id) || !bounded(c.label, 90) ||
+        !states.has(c.state) || !bounded(c.detail, 240) || (t.evaluated_epoch === 0 && !["NOT_IMPLEMENTED","NOT_EVALUATED"].includes(c.state))) return false;
+    ids.add(c.id);
+  }
+  return true;
+}
+export function validRadar(r) {
+  if (!legacyRadarShape(r)) return false;
+  if (r.schema_version === undefined || r.schema_version === 1) return r.evidence === undefined;
+  if (r.schema_version !== 2 || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
+  const e = r.evidence;
+  if (!e || !bounded(e.fvg_observation, 160) || !validTrace(e.gates, r.observed_epoch) ||
+      e.gates.evaluated_epoch !== r.observed_epoch ||
+      !gateIds.every(id => e.gates.criteria.some(c => c.id === id))) return false;
+  for (const id of ["strat_01","strat_02","strat_03"]) {
+    if (!e[id] || !bounded(e[id].availability, 180) || !validTrace(e[id].decision, r.observed_epoch)) return false;
+  }
+  return missingFvg.every(id => e.strat_01.decision.criteria.some(c => c.id === id && c.state === "NOT_IMPLEMENTED"));
+}
+export function radarFresh(r, now = Date.now()) {
+  if (!validRadar(r) || !Number.isFinite(r.observed_epoch)) return false;
+  const age = now/1000 - r.observed_epoch;
+  return age >= -2 && age <= RADAR_MAX_AGE_SECONDS;
 }
 export function radarHints(r) {
   if (!validRadar(r)) return ["Awaiting verified snapshot","Awaiting verified snapshot","Awaiting verified snapshot"];

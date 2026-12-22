@@ -1,3 +1,4 @@
+import { radarFresh } from "./workspace-state.mjs";
 // Server-route-only helpers. Never import this module from a client component.
 // No service-role key is used by the web application.
 const cookieName = "__Host-aureon-session";
@@ -223,7 +224,7 @@ export function radarGET(req) {
       const symbols = Object.fromEntries(Object.entries(row.payload.symbols ?? {}).filter(([symbol, snap]) =>
         snap && snap.profile_id === profile.id && snap.symbol === symbol &&
         String(snap.account_login) === String(profile.mt5_login) && snap.account_server === profile.mt5_server &&
-        Number.isFinite(snap.observed_epoch) && Date.now()/1000 - snap.observed_epoch >= -2 && Date.now()/1000 - snap.observed_epoch <= 360));
+        radarFresh(snap)));
       return json({ status: Object.keys(symbols).length ? "LIVE_SYNCED" : "AWAITING_MT5_RADAR", profile_id: profile.id, updated_utc: row.updated_at_utc, symbols });
     }
     return json({ status: "AWAITING_MT5_RADAR", profile_id: profile.id, updated_utc: null, symbols: {} });
