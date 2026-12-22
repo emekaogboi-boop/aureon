@@ -17,7 +17,7 @@ export interface BotStatusRow {
   daily_pnl: number;
   daily_pnl_pct: number;
   drawdown_pct: number;
-  spread_points: number;
+  spread_points: number | null;
   open_positions: number;
   active_strategy: string;
   last_heartbeat_utc: string;
@@ -25,7 +25,7 @@ export interface BotStatusRow {
   profile_id?: string;
   daily_loss_limit_pct?: number;
   max_dd_limit_pct?: number;
-  open_risk_pct?: number;
+  open_risk_pct?: number | null;
   gate_state?: GateState;
   emergency_stop?: boolean;
 }
@@ -104,6 +104,7 @@ export async function fetchBotTelemetry(profileId = selectedProfileId()): Promis
   account: AccountProfile;
   source: "supabase";
   master_requested: boolean;
+  validation_lock?: boolean;
 }> {
   return secureFetch("/api/telemetry" + profileQuery(profileId));
 }

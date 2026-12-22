@@ -21,17 +21,19 @@ public:
       m_deviation = deviation;
       m_trade.SetExpertMagicNumber(m_magicNumber);
       m_trade.SetDeviationInPoints(m_deviation);
-      m_trade.SetTypeFilling(ORDER_FILLING_FOK);
+      m_trade.SetAsyncMode(false);
    }
 
    bool Buy(string symbol, double volume, double price, double sl, double tp, string comment = "Aureon BUY")
    {
+      if(volume<=0 || !m_trade.SetTypeFillingBySymbol(symbol)) return false;
       bool submitted=m_trade.Buy(volume, symbol, price, sl, tp, comment);
       return submitted && m_trade.ResultRetcode()==TRADE_RETCODE_DONE && m_trade.ResultDeal()>0;
    }
 
    bool Sell(string symbol, double volume, double price, double sl, double tp, string comment = "Aureon SELL")
    {
+      if(volume<=0 || !m_trade.SetTypeFillingBySymbol(symbol)) return false;
       bool submitted=m_trade.Sell(volume, symbol, price, sl, tp, comment);
       return submitted && m_trade.ResultRetcode()==TRADE_RETCODE_DONE && m_trade.ResultDeal()>0;
    }
@@ -39,6 +41,7 @@ public:
    int CloseAllForSymbol(string symbol, int maxRetries = 3)
    {
       int closed = 0;
+      if(!m_trade.SetTypeFillingBySymbol(symbol)) return 0;
       for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
          string pSym = PositionGetSymbol(i);

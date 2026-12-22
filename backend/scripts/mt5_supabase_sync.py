@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -37,6 +38,7 @@ _default_syms = "XAUUSD,BTCUSD,EURUSD,US100" if os.getenv("AUREON_PROFILE_ID") =
 SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", _default_syms).split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
+PHASE5_VALIDATION_LOCK = True  # Source-level lock; env/UI cannot release this build.
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
 PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "").strip()
@@ -86,26 +88,31 @@ def strategy_from_comment(comment: str) -> str:
     return "STRAT_01_LIQUIDITY_CHOCH_FVG"
 
 
-def compute_open_risk_pct(positions: list, equity: float) -> float:
-    if equity <= 0.0:
-        return 0.0
-    total_risk_usd = 0.0
+def compute_open_risk_pct(positions: list, equity: float) -> float | None:
+    """Reported stop risk in account currency. Unknown risk is null, never guessed."""
+    if not math.isfinite(equity) or equity <= 0:
+        return None
+    risk = 0.0
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
             continue
-        sym_info = mt5.symbol_info(p.symbol)
-        tick_val = float(getattr(sym_info, "trade_tick_value", 0.0) or 0.0)
-        tick_size = float(getattr(sym_info, "trade_tick_size", 0.0) or 0.0)
-        sl = float(p.sl)
-        entry = float(p.price_open)
-        lots = float(p.volume)
-        if sl <= 0.0:
-            total_risk_usd += equity * 0.01
-        elif tick_val > 0.0 and tick_size > 0.0:
-            total_risk_usd += (abs(entry - sl) / tick_size) * tick_val * lots
-        else:
-            total_risk_usd += abs(entry - sl) * 100.0 * lots
-    return round((total_risk_usd / equity) * 100.0, 4)
+        try:
+            sl, entry, lots = float(p.sl), float(p.price_open), float(p.volume)
+            if not all(math.isfinite(v) and v > 0 for v in (sl, entry, lots)):
+                return None
+            if p.type == mt5.POSITION_TYPE_BUY:
+                order_type = mt5.ORDER_TYPE_BUY
+            elif p.type == mt5.POSITION_TYPE_SELL:
+                order_type = mt5.ORDER_TYPE_SELL
+            else:
+                return None
+            pnl = mt5.order_calc_profit(order_type, p.symbol, lots, entry, sl)
+            if pnl is None or not math.isfinite(pnl):
+                return None
+            risk += max(0.0, -pnl)
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            return None
+    return round(risk / equity * 100, 4)
 
 
 def evaluate_account_verification(remote_controls: list[dict], mt5_login: int, mt5_server: str,
@@ -157,11 +164,11 @@ def publish_profile_state(kind, payload, now_utc):
 
 
 def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[dict], stale_tick: bool,
-                          open_risk_pct: float, news_state: dict, acct_check: dict | None = None,
+                          open_risk_pct: float | None, news_state: dict, acct_check: dict | None = None,
                           eod_equity: float = 0.0, issued_epoch: int | None = None) -> None:
     flags = strategy_flags(controls)
     account = acct_check or {}
-    enabled = algo_enabled is True and not stale_tick and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true"
+    enabled = not PHASE5_VALIDATION_LOCK and algo_enabled is True and not stale_tick and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true"
     lease = gate_line(issued_epoch if issued_epoch is not None else int(time.time()),
                       account, enabled, flags, news_state)
     # Legacy files are telemetry only; never arm an old EA through this bridge.
@@ -169,6 +176,7 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
     gate_doc = {
         "updated_utc": datetime.now(timezone.utc).isoformat(),
         "algo_enabled": False,
+        "validation_lock": PHASE5_VALIDATION_LOCK,
         "stale_tick": bool(stale_tick),
         "open_risk_pct": open_risk_pct,
         "max_open_risk_pct": 0.30 if "prop" in str(((acct_check or {}).get("active_profile") or {}).get("id", "")).lower() else 3.0,
@@ -202,7 +210,7 @@ def fresh_radar_file(raw, now_utc):
     if not -2 <= age <= RADAR_MAX_AGE_SECONDS:
         return False
     version = raw.get("schema_version", 1)
-    return type(version) is int and (version == 1 or (version == 2 and isinstance(raw.get("evidence"), dict)))
+    return type(version) is int and (version == 1 or (version in (2, 3) and isinstance(raw.get("evidence"), dict)))
 
 def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: dict) -> None:
     if files_dir is None:
@@ -295,22 +303,29 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         raise RuntimeError("Demo account binding failed; telemetry and entries blocked.")
     terminal_info = mt5.terminal_info()
     cloud_algo = profile.get("entry_release_enabled") is True and master_enabled(remote_status)
-    algo_enabled = (terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
+    algo_enabled = (not PHASE5_VALIDATION_LOCK and terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
                     and bool(getattr(terminal_info, "connected", False))
                     and bool(getattr(terminal_info, "trade_allowed", False))
                     and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true")
 
     tick = mt5.symbol_info_tick(SYMBOL)
-    spread_points = 0
+    # -1 is the explicit unavailable sentinel for the existing NOT NULL DB column.
+    spread_points = -1
     stale_tick = True
     if tick is not None and tick.bid > 0 and tick.ask > 0:
-        spread_points = int(round((tick.ask - tick.bid) * 1000.0))
+        sym_info = mt5.symbol_info(SYMBOL) if hasattr(mt5, "symbol_info") else None
+        point = float(getattr(sym_info, "point", 0.0) or 0.0)
+        if point > 0 and tick.ask >= tick.bid:
+            spread_points = int(round((tick.ask - tick.bid) / point))
         tick_age = int(time.time()) - int(tick.time)
         stale_tick = tick_age < 0 or tick_age > STALE_TICK_MAX_SEC
 
     positions = [p for s in SYMBOLS for p in (mt5.positions_get(symbol=s) or [])]
     open_positions = sum(1 for p in positions if int(p.magic) == MAGIC_NUMBER)
-    open_risk_pct = compute_open_risk_pct(positions, equity)
+    all_positions = mt5.positions_get()
+    open_risk_pct = compute_open_risk_pct(list(all_positions), equity) if all_positions is not None else None
+    if all_positions is not None:
+        open_positions = sum(1 for p in all_positions if int(p.magic) == MAGIC_NUMBER)
 
     deals = mt5.history_deals_get(now_utc - timedelta(days=7), now_utc + timedelta(hours=1)) or []
     news_state = evaluate_news_state(now_utc)

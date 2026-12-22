@@ -75,7 +75,7 @@ private:
             lCount++;
          }
       }
-      if(hCount < 2 || lCount < 2) return;
+      if(hCount < 2 || lCount < 2) { m_h1Bias=0; return; }
       bool bull = (h2p > h1p && l2p > l1p) || (h1[1].close > h2p && l2p >= l1p);
       bool bear = (h2p < h1p && l2p < l1p) || (h1[1].close < l2p && h2p <= l1p);
       int target = (bull && !bear) ? 1 : ((bear && !bull) ? -1 : 0);
@@ -98,25 +98,31 @@ public:
    bool IsRetestTouched() const { return m_retestTouched; }
    int GetH1Bias() const { return m_h1Bias; }
 
-   BreakRetestSignal Evaluate(datetime utcNow, double bid, double ask, CRadarTrace &trace)
+   void ConfirmFill() { m_setupActive=false; }
+
+   BreakRetestSignal Evaluate(datetime utcNow, double bid, double ask, int tradesToday, datetime lastFillUtc, CRadarTrace &trace)
    {
       BreakRetestSignal sig; sig.valid = false; sig.strategyId = "STRAT_02_BREAK_RETEST"; sig.riskPct = m_riskPct;
       trace.Reset(utcNow,"Waiting for H1 / M15 / M5 history");
       MqlDateTime dt; TimeToStruct(utcNow, dt);
-      if(dt.day_of_year != m_currentDayOfYear) { m_currentDayOfYear = dt.day_of_year; m_tradesToday = 0; }
+      m_tradesToday=tradesToday; m_lastSignalTime=lastFillUtc;
 
       MqlRates h1[], m15[], m5[];
       ArraySetAsSeries(h1, true); ArraySetAsSeries(m15, true); ArraySetAsSeries(m5, true);
-      if(CopyRates(m_symbol, PERIOD_H1, 0, 50, h1) < 15) return sig;
-      if(CopyRates(m_symbol, PERIOD_M15, 0, 45, m15) < 20) return sig;
+      if(CopyRates(m_symbol, PERIOD_H1, 0, 50, h1) < 38) return sig;
+      if(CopyRates(m_symbol, PERIOD_M15, 0, 45, m15) < 40) return sig;
       if(CopyRates(m_symbol, PERIOD_M5, 0, 25, m5) < 20) return sig;
 
+      datetime serverNow=TimeTradeServer();
+      if(serverNow<h1[1].time+3600 || serverNow-h1[1].time-3600>=3600 ||
+         serverNow<m15[1].time+900 || serverNow-m15[1].time-900>=900 ||
+         serverNow<m5[1].time+300 || serverNow-m5[1].time-300>=300) return sig;
       trace.Add("history","Price history","PASS","Required rate reads returned data");
       UpdateH1Bias(h1);
       if(m15[1].time > m_lastM15BarTime)
       {
          m_lastM15BarTime = m15[1].time;
-         double atrM15 = ComputeATR(m15, 1, 14);
+         double atrM15 = ComputeATR(m15, 2, 14);
          double bodyM15 = MathAbs(m15[1].close - m15[1].open);
          if(atrM15 > 0.0 && bodyM15 >= 1.0 * atrM15)
          {
@@ -144,21 +150,23 @@ public:
       trace.Check("breakout","M15 displacement break",m_setupActive,"Active structure break","Waiting for qualifying structure break");
       if(!m_setupActive) { trace.Stage(m_h1Bias==0?"Waiting for H1 bias":"Waiting for M15 displacement break"); return sig; }
       if((m_setupDir == 1 && m_h1Bias != 1) || (m_setupDir == -1 && m_h1Bias != -1)) { m_setupActive = false; trace.Stage("Break invalidated by H1 bias"); return sig; }
-      if(m5[0].time <= m_breakoutTime) { trace.Stage("Waiting for next M5 candle after break"); return sig; }
+      if(m5[1].time < m_breakoutTime) { trace.Stage("Waiting for next M5 candle after break"); return sig; }
 
-      if(++m_m5BarsElapsed > 12) { m_setupActive = false; trace.Stage("Break retest expired"); return sig; }
-      double atrM5 = ComputeATR(m5, 1, 14);
+      if(m5[1].time<m_breakoutTime || m5[1].time-m_breakoutTime>=12*300) { m_setupActive = false; trace.Stage("Break retest expired"); return sig; }
+      double atrM5 = ComputeATR(m5, 2, 14);
       if(atrM5 <= 0.0) { trace.Stage("Waiting for valid M5 ATR"); return sig; }
 
       double band = 0.10 * atrM5;
-      bool canTrade = (m_tradesToday < m_maxTradesPerDay) && ((ask - bid) <= m_maxSpreadPrice) && (m_lastSignalTime == 0 || (utcNow - m_lastSignalTime) >= m_cooldownSec);
+      if((m_setupDir==1 && m5[1].close<m_breakoutLevel-band) || (m_setupDir==-1 && m5[1].close>m_breakoutLevel+band))
+      { m_setupActive=false; trace.Stage("Retest closed beyond invalidation band"); return sig; }
+      bool canTrade = (m_tradesToday >= 0 && m_tradesToday < m_maxTradesPerDay) && ((ask - bid) <= m_maxSpreadPrice) && (m_lastSignalTime == 0 || (utcNow - m_lastSignalTime) >= m_cooldownSec);
 
-      trace.Gate("trade_limit","Daily trade limit",m_tradesToday<m_maxTradesPerDay,"Below limit","Daily limit reached");
+      trace.Gate("trade_limit","Daily trade limit",m_tradesToday>=0 && m_tradesToday<m_maxTradesPerDay,"Below limit","Daily limit reached or deal history unavailable");
       trace.Gate("spread","Strategy spread",(ask-bid)<=m_maxSpreadPrice,"Within price spread limit","Spread too wide");
       trace.Gate("cooldown","Cooldown",m_lastSignalTime==0 || utcNow-m_lastSignalTime>=m_cooldownSec,"Cooldown clear","Waiting for cooldown");
       if(m_setupDir == 1)
       {
-         if(m5[1].low <= m_breakoutLevel + band)
+         if(m5[1].low <= m_breakoutLevel + band && m5[1].high >= m_breakoutLevel - band)
          {
             m_retestExtreme = (!m_retestTouched) ? m5[1].low : MathMin(m_retestExtreme, m5[1].low);
             m_retestTouched = true;
@@ -169,15 +177,15 @@ public:
          trace.Stage(!canTrade?"Blocked by strategy trade limit, spread or cooldown":!m_retestTouched?"Waiting for M5 retest":!candleOk?"Retest touched; waiting for M5 confirmation":"Checking stop distance");
          if(canTrade && m_retestTouched && m5[1].close > m5[1].open && m5[1].close > m_breakoutLevel && (m5[1].close - m5[1].open) >= 0.50 * atrM5)
          {
-            double sl = NormalizeDouble(m_retestExtreme - 0.10 * atrM5, _Digits);
+            double sl = NormalizeDouble(m_retestExtreme - 0.10 * atrM5, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));
             double risk = ask - sl;
             trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
-            if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(ask + risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_setupActive = false; }
+            if(risk > 0.0) { sig.valid = true; sig.direction = 1; sig.entryPrice = ask; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(ask + m_targetRR * risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS)); sig.beTriggerPrice = NormalizeDouble(ask + risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));  }
          }
       }
       else
       {
-         if(m5[1].high >= m_breakoutLevel - band)
+         if(m5[1].high >= m_breakoutLevel - band && m5[1].low <= m_breakoutLevel + band)
          {
             m_retestExtreme = (!m_retestTouched) ? m5[1].high : MathMax(m_retestExtreme, m5[1].high);
             m_retestTouched = true;
@@ -188,10 +196,10 @@ public:
          trace.Stage(!canTrade?"Blocked by strategy trade limit, spread or cooldown":!m_retestTouched?"Waiting for M5 retest":!candleOk?"Retest touched; waiting for M5 confirmation":"Checking stop distance");
          if(canTrade && m_retestTouched && m5[1].close < m5[1].open && m5[1].close < m_breakoutLevel && (m5[1].open - m5[1].close) >= 0.50 * atrM5)
          {
-            double sl = NormalizeDouble(m_retestExtreme + 0.10 * atrM5, _Digits);
+            double sl = NormalizeDouble(m_retestExtreme + 0.10 * atrM5, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));
             double risk = sl - bid;
             trace.Check("stop_distance","Stop distance",risk>0.0,"Positive stop distance","Invalid stop distance");
-            if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, _Digits); sig.beTriggerPrice = NormalizeDouble(bid - risk, _Digits); m_tradesToday++; m_lastSignalTime = utcNow; m_setupActive = false; }
+            if(risk > 0.0) { sig.valid = true; sig.direction = -1; sig.entryPrice = bid; sig.stopLoss = sl; sig.takeProfit = NormalizeDouble(bid - m_targetRR * risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS)); sig.beTriggerPrice = NormalizeDouble(bid - risk, (int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS));  }
          }
       }
       if(sig.valid) trace.Stage("Break/retest signal valid; submission not checked yet");

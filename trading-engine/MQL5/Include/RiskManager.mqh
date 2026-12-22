@@ -1,3 +1,5 @@
+#ifndef AUREON_RISK_MANAGER_MQH
+#define AUREON_RISK_MANAGER_MQH
 //+------------------------------------------------------------------+
 //|                                                  RiskManager.mqh |
 //|                         Aureon Automated Multi-Asset Execution   |
@@ -47,41 +49,57 @@ public:
       return accountEquity;
    }
 
-   double CalculateLotSize(double accountEquity, double entryPrice, double stopLossPrice)
+   // Broker-aware risk in account currency. No guessed tick values or contract sizes.
+   bool EstimateLoss(ENUM_ORDER_TYPE type,double volume,double price,double stop,double &loss)
    {
-      double capBase = ResolveCapitalBase(accountEquity);
-      double riskAmount = (m_fixedRiskUsd > 0.0) ? m_fixedRiskUsd : (capBase * (m_riskPerTradePct / 100.0));
-      double priceDist = MathAbs(entryPrice - stopLossPrice);
-      if(riskAmount <= 0.0 || priceDist <= 0.0) return 0.0;
-
-      double tickVal = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_TICK_VALUE);
-      double tickSize = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_TICK_SIZE);
-      double lossPerLot = 0.0;
-      if(tickVal > 0.0 && tickSize > 0.0)
-         lossPerLot = (priceDist / tickSize) * tickVal;
-      else
-      {
-         double cSize = SymbolInfoDouble(m_symbol, SYMBOL_TRADE_CONTRACT_SIZE);
-         if(cSize <= 0.0) cSize = 100.0;
-         lossPerLot = priceDist * cSize;
-      }
-      if(lossPerLot <= 0.0) return 0.0;
-
-      double rawLots = riskAmount / lossPerLot;
-      double minVol = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_MIN);
-      double maxVol = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_MAX);
-      double stepVol = SymbolInfoDouble(m_symbol, SYMBOL_VOLUME_STEP);
-      if(minVol <= 0.0) minVol = 0.01;
-      if(maxVol <= 0.0) maxVol = 100.0;
-      if(stepVol <= 0.0) stepVol = 0.01;
-
-      double lots = MathFloor(rawLots / stepVol) * stepVol;
-      if(lots < minVol) return 0.0;
-      if(lots > maxVol) lots = maxVol;
-      return NormalizeDouble(lots, 2);
+      loss=0.0;
+      if(!MathIsValidNumber(volume) || !MathIsValidNumber(price) || !MathIsValidNumber(stop) || volume<=0 || price<=0 || stop<=0) return false;
+      double profit=0.0;
+      if(!OrderCalcProfit(type,m_symbol,volume,price,stop,profit) || !MathIsValidNumber(profit)) return false;
+      loss=MathMax(0.0,-profit);
+      return true;
    }
 
-   bool ValidateSpread(int spreadPoints) { return (spreadPoints <= m_maxSpreadPoints); }
+   // Outward-rounded SL and TP, with broker stop-level and valid tick size.
+   // Sizing is recomputed using a bounded adverse fill allowance.
+   bool NormalizeLevels(int direction,const MqlTick &quote,double &entry,double &stop,double &target,double rr)
+   {
+      double tick=SymbolInfoDouble(m_symbol,SYMBOL_TRADE_TICK_SIZE), point=SymbolInfoDouble(m_symbol,SYMBOL_POINT);
+      int digits=(int)SymbolInfoInteger(m_symbol,SYMBOL_DIGITS);
+      if((direction!=1 && direction!=-1) || !MathIsValidNumber(stop) || stop<=0 || rr<=0 || tick<=0 || point<=0 || digits<0 || digits>8 || quote.bid<=0 || quote.ask<quote.bid) return false;
+      double minDist=(double)SymbolInfoInteger(m_symbol,SYMBOL_TRADE_STOPS_LEVEL)*point;
+      entry=direction>0?quote.ask:quote.bid;
+      stop=NormalizeDouble((direction>0?MathFloor(stop/tick):MathCeil(stop/tick))*tick,digits);
+      double distance=direction*(entry-stop);
+      if(stop<=0 || distance<=0 || (direction>0?quote.bid-stop:stop-quote.ask)<MathMax(minDist,tick)) return false;
+      double rawTarget=entry+direction*rr*distance;
+      target=NormalizeDouble((direction>0?MathCeil(rawTarget/tick):MathFloor(rawTarget/tick))*tick,digits);
+      return target>0 && direction*(target-entry)>0 && (direction>0?target-quote.bid:quote.ask-target)>=MathMax(tick,minDist);
+   }
+
+   double CalculateLotSize(double accountEquity,double entryPrice,double stopLossPrice,int direction,int deviationPoints,double maxRiskAmount,double &projectedLoss)
+   {
+      projectedLoss=0;
+      double capBase=ResolveCapitalBase(accountEquity);
+      double requested=(m_fixedRiskUsd>0.0)?m_fixedRiskUsd:capBase*(m_riskPerTradePct/100.0);
+      double riskAmount=MathMin(requested,maxRiskAmount);
+      double minVol=SymbolInfoDouble(m_symbol,SYMBOL_VOLUME_MIN), maxVol=SymbolInfoDouble(m_symbol,SYMBOL_VOLUME_MAX), stepVol=SymbolInfoDouble(m_symbol,SYMBOL_VOLUME_STEP);
+      double point=SymbolInfoDouble(m_symbol,SYMBOL_POINT);
+      if((direction!=1 && direction!=-1) || !MathIsValidNumber(riskAmount) || riskAmount<=0 || accountEquity<=0 ||
+         minVol<=0 || maxVol<minVol || stepVol<=0 || point<=0 || deviationPoints<0 || direction*(entryPrice-stopLossPrice)<=0) return 0.0;
+      ENUM_ORDER_TYPE type=direction>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL;
+      double worstPrice=entryPrice+direction*deviationPoints*point;
+      double minLoss=0;
+      if(!EstimateLoss(type,minVol,worstPrice,stopLossPrice,minLoss) || minLoss<=0 || minLoss>riskAmount) return 0.0;
+      double rawLots=riskAmount/minLoss*minVol;
+      double lots=NormalizeDouble(MathFloor(MathMin(rawLots,maxVol)/stepVol)*stepVol,8);
+      if(lots<minVol || lots>maxVol || !EstimateLoss(type,lots,worstPrice,stopLossPrice,projectedLoss) || projectedLoss<=0 || projectedLoss>riskAmount) return 0.0;
+      double margin=0;
+      if(!OrderCalcMargin(type,m_symbol,lots,worstPrice,margin) || !MathIsValidNumber(margin) || margin<0 || margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE)) return 0.0;
+      return lots;
+   }
+
+   bool ValidateSpread(int spreadPoints) { return (spreadPoints >= 0 && m_maxSpreadPoints>0 && spreadPoints <= m_maxSpreadPoints); }
 
    bool CheckDailyLossLimit(double initialEquity, double currentDailyPnL)
    {
@@ -101,3 +119,5 @@ public:
       return (ddPct >= effLimit);
    }
 };
+
+#endif

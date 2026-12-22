@@ -23,6 +23,7 @@ export default function ExecutionOverview() {
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [account, setAccount] = useState<AccountProfile | null>(null);
+  const [validationLock, setValidationLock] = useState(true);
   const [requested, setRequested] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -40,11 +41,11 @@ export default function ExecutionOverview() {
       const data = await fetchBotTelemetry(profileId);
       if (run !== sequence.current) return;
       setStatus(data.status); setControls(data.controls); setTrades(data.trades);
-      setAccount(data.account); setRequested(data.master_requested); setError("");
+      setAccount(data.account); setRequested(data.master_requested); setValidationLock(data.validation_lock !== false); setError("");
     } catch (e) {
       if (run !== sequence.current) return;
       setError(e instanceof Error ? e.message : "Telemetry unavailable");
-      setStatus(null); setControls([]); setTrades([]);
+      setStatus(null); setControls([]); setTrades([]); setValidationLock(true);
     } finally { if (run === sequence.current) setLoading(false); }
   }, [profileId]);
 
@@ -54,8 +55,8 @@ export default function ExecutionOverview() {
   }, [refresh]);
 
   const { fresh, age } = heartbeat(status, now);
-  const releaseEligible = isReleaseEligible(account);
-  const gate = reportedGate(status, account, requested, now) as GateState;
+  const releaseEligible = !validationLock && isReleaseEligible(account);
+  const gate = (validationLock && fresh ? "PAUSED" : reportedGate(status, account, requested, now)) as GateState;
   const meta = gateMeta[gate] ?? gateMeta.PAUSED;
   const canArm = Boolean(account && releaseEligible && fresh && !error && !loading);
   const metricsNote = status ? fresh ? "Latest bridge report" : "Last report · stale" : "Awaiting MT5 report";
@@ -91,7 +92,7 @@ export default function ExecutionOverview() {
     <div className="au-grid-hero">
       <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className="au-gate" actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
         <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Development lock" : meta.title}</div>
-        <p className="au-gate-description">{!releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
+        <p className="au-gate-description">{validationLock ? "Phase 5 strategy validation build: all new entries are locked. Monitoring remains available." : !releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
         <dl className="au-grid-2" style={{ marginTop: 18, gap: 9 }}>
           <div className="au-info-box"><dt className="au-muted">Master command</dt><dd>{account ? requested ? "Arm requested" : "Pause requested" : "—"}</dd></div>
           <div className="au-info-box"><dt className="au-muted">Bridge gate</dt><dd>{status ? meta.title : "Awaiting heartbeat"}</dd></div>
@@ -112,7 +113,7 @@ export default function ExecutionOverview() {
           <div className="au-detail-row"><dt>Open risk · reported</dt><dd>{risk != null ? number(risk) + "%" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Drawdown · reported</dt><dd className={status && status.drawdown_pct > 0 ? "au-negative" : ""}>{status ? number(status.drawdown_pct) + "%" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Daily loss limit · stored</dt><dd>{account ? number(account.daily_loss_pct) + "%" : "—"}</dd></div>
-          <div className="au-detail-row"><dt>Reported spread {status?.symbol ? "· " + status.symbol : ""}</dt><dd>{status ? number(status.spread_points, 0) + " pts" : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Reported spread {status?.symbol ? "· " + status.symbol : ""}</dt><dd>{status?.spread_points != null && status.spread_points>=0 ? number(status.spread_points, 0) + " pts" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Strategies enabled</dt><dd>{controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length : "—"}</dd></div>
         </dl>
         <p className="au-small au-muted" style={{ marginTop: 10 }}>Stored risk settings are not yet validated as engine-enforced limits.</p>

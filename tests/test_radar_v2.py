@@ -23,7 +23,7 @@ class RadarTests(unittest.TestCase):
             for bad in ({**raw,"observed_epoch":raw["observed_epoch"]-36},
                         {**raw,"observed_epoch":raw["observed_epoch"]+3},
                         {**raw,"profile_id":"demo-b"},{**raw,"account_login":456},
-                        {**raw,"schema_version":3},{**raw,"evidence":None}):
+                        {**raw,"schema_version":4},{**raw,"evidence":None}):
                 f.write_text(json.dumps(bad))
                 bridge.relay_setup_radar_files(Path(d),now,account)
                 self.assertEqual(publish.call_args.args[1]["symbols"],{})
@@ -39,15 +39,18 @@ class RadarTests(unittest.TestCase):
         self.assertIn("if(!g_safetyController.IsBoundDemo())",observer)
         self.assertIn("utcNow-g_lastRadarPublished<5",observer)
         self.assertIn("void OnTimer() { RefreshBridgeGateState(); PublishRadarSnapshot(); }",text)
-        self.assertEqual(text.count("if(!CanSubmitStrategy("),3)
+        self.assertEqual(text.count("if(!CanSubmitStrategy("),2)
 
-    def test_current_fvg_gaps_are_explicit_not_fabricated(self):
-        text = (ROOT/"trading-engine/MQL5/AureonEngine.mq5").read_text()
+    def test_phase5_fvg_criteria_are_explicit(self):
+        path = ROOT/"trading-engine/MQL5/Include/FVGManager.mqh"
+        text = path.read_text()
         for criterion in ("liquidity_sweep","choch","displacement","midpoint_retrace","m1_confirmation"):
-            self.assertIn('trace.Add("'+criterion+'"',text)
-        coverage = text.split("void AddFvgCoverage",1)[1].split("string StrategyRadarAvailability",1)[0]
-        self.assertEqual(coverage.count('"NOT_IMPLEMENTED"'),5)
-        self.assertNotIn('"PASS"',coverage)
+            self.assertIn('t.Add("'+criterion+'"',text)
+        self.assertNotIn('"NOT_IMPLEMENTED"',text)
+        self.assertIn("if(!ch || !disp || impulse==0) continue",text)
+        self.assertIn("f.touchTime=m1[i].time+60; continue",text)
+        self.assertIn("MathAbs(price-f.midpoint)<=f.tolerance",text)
+        self.assertIn("version in (2, 3)", (ROOT/"backend/scripts/mt5_supabase_sync.py").read_text())
 
 if __name__ == "__main__":
     unittest.main()

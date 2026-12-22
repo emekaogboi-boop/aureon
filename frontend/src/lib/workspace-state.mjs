@@ -48,7 +48,7 @@ function validTrace(t, observed) {
 export function validRadar(r) {
   if (!legacyRadarShape(r)) return false;
   if (r.schema_version === undefined || r.schema_version === 1) return r.evidence === undefined;
-  if (r.schema_version !== 2 || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
+  if (![2,3].includes(r.schema_version) || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
   const e = r.evidence;
   if (!e || !bounded(e.fvg_observation, 160) || !validTrace(e.gates, r.observed_epoch) ||
       e.gates.evaluated_epoch !== r.observed_epoch ||
@@ -56,7 +56,22 @@ export function validRadar(r) {
   for (const id of ["strat_01","strat_02","strat_03"]) {
     if (!e[id] || !bounded(e[id].availability, 180) || !validTrace(e[id].decision, r.observed_epoch)) return false;
   }
-  return missingFvg.every(id => e.strat_01.decision.criteria.some(c => c.id === id && c.state === "NOT_IMPLEMENTED"));
+  if (r.schema_version === 2) return missingFvg.every(id => e.strat_01.decision.criteria.some(c => c.id === id && c.state === "NOT_IMPLEMENTED"));
+  const release = e.gates.criteria.find(c => c.id === "validation");
+  // This protocol belongs to the development validation build, whose
+  // hard-coded source lock cannot be reported as passed.
+  if (release?.state !== "BLOCKED") return false;
+  const criteria = Object.fromEntries(e.strat_01.decision.criteria.map(c => [c.id,c.state]));
+  const ordered = ["fvg_history","bias","liquidity_sweep","choch","displacement","fvg","midpoint_retrace","m1_confirmation","zone_valid","entry_price"];
+  if (!ordered.every(id => criteria[id] && criteria[id] !== "NOT_IMPLEMENTED")) return false;
+  // A confirmed entry price must have all rule checks and validity passed;
+  // a confirmed M1 close cannot precede a recorded retrace.
+  if (criteria.entry_price === "PASS" && ordered.some(id => criteria[id] !== "PASS")) return false;
+  for (const [current, prior] of [["choch","liquidity_sweep"],["displacement","choch"],["fvg","displacement"],["midpoint_retrace","fvg"],["m1_confirmation","midpoint_retrace"]]) {
+    if (criteria[current] === "PASS" && criteria[prior] !== "PASS") return false;
+  }
+  if (r.strat_01.fvg_present && (!["BULLISH","BEARISH"].includes(r.strat_01.direction) || r.strat_01.zone_low <= 0 || r.strat_01.zone_high <= r.strat_01.zone_low || criteria.fvg !== "PASS")) return false;
+  return true;
 }
 export function radarFresh(r, now = Date.now()) {
   if (!validRadar(r) || !Number.isFinite(r.observed_epoch)) return false;

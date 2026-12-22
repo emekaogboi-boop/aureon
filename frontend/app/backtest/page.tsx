@@ -32,13 +32,14 @@ export default function BacktestLab() {
     try {
       const response = await runBacktest({ symbol, riskPct, startBalance, startDate, endDate, strategyId });
       if (!response.success) throw new Error("The backtest did not complete successfully.");
-      setResults(response); setReport(symbol + " · " + startDate + " to " + endDate + " · risk " + riskPct + "%");
+      setResults(response); setReport("Legacy simulation · " + symbol + " · " + startDate + " to " + endDate + " · risk " + riskPct + "%");
     } catch (e) { setError(e instanceof Error ? e.message : "Backtest failed"); }
     finally { setLoading(false); }
   }
   return <div className="au-page">
     <PageHeader title="Backtest lab" description="Historical simulations are separate from the connected MT5 account." actions={<Tag tone="blue">Simulation only</Tag>} />
     {!local && <div className="au-notice">Historical simulations currently run on the local development backend. The hosted dashboard is read-only for backtesting until the data and compute pipeline is connected.</div>}
+    <div className="au-notice">Legacy simulation engine · Phase 5 strategy parity is pending. Older simulation results cannot validate the revised trading engine.</div>
     <ErrorBanner message={error} />
     <div className="au-grid-2">
       <Panel title="Simulation parameters" icon={<FlaskConical size={18} />}>

@@ -87,7 +87,7 @@ test("no synthetic status when bridge has not reported", async () => {
   assert.deepEqual(data.trades, []);
 });
 test("demo release and live/prop arm are fail-closed", async () => {
-  for (const account of [profile, { ...profile, category: "PROP_EVALUATION", entry_release_enabled: true }, { ...profile, category: "PERSONAL_LIVE", entry_release_enabled: true }]) {
+  for (const account of [profile, {...profile, entry_release_enabled:true}, { ...profile, category: "PROP_EVALUATION", entry_release_enabled: true }, { ...profile, category: "PERSONAL_LIVE", entry_release_enabled: true }]) {
     const calls = mock({ accounts: [account] });
     assert.equal((await commandPATCH(request("/api", "PATCH", { profile_id: "demo-a", action: "master", enabled: true }))).status, 403);
     assert.equal(calls.filter(c => c.options.method === "PATCH").length, 0);

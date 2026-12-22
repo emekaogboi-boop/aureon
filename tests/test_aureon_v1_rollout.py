@@ -37,4 +37,4 @@ def test_demo_safety_gate_in_mql5():
     ea = Path("trading-engine/MQL5/AureonEngine.mq5").read_text(encoding="utf-8")
     assert 'InpExecutionMode       = "DEMO"' in ea
     assert 'InpAllowLiveTrading    = false' in ea
-    assert '#property version   "2.50"' in ea
+    assert '#property version   "2.60"' in ea

@@ -114,13 +114,13 @@ public:
       string hud="AUREON | DEMO SETUP RADAR ["+snap.symbol+"] | UTC "+TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS)+"\n"
          +"Bias M15: "+snap.m15Bias+" | H1 (last check): "+snap.h1Bias+" | H4 (last check): "+snap.h4Bias+"\n"
          +"Current gates: "+snap.gateSummary+"\n"+snap.gateChecklist+"\n"
-         +"FVG: "+snap.availability1+"\nLast M5 check: "+snap.stage1+"\n"+snap.checklist1+"\nZone observation only: "+snap.fvgObservation+"\n"
+         +"FVG: "+snap.availability1+"\nLatest FVG check: "+snap.stage1+"\n"+snap.checklist1+"\nZone observation only: "+snap.fvgObservation+"\n"
          +"Break/retest: "+snap.availability2+"\nLast M5 check: "+snap.stage2+"\n"+snap.checklist2+"\n"
          +"Breaker: "+snap.availability3+"\nLast M5 check: "+snap.stage3+"\n"+snap.checklist3+"\n"
          +"N/I = not implemented; N/C = not checked. Observation only.";
       Comment(hud);
 
-      string jHead="{\"schema_version\":2,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
+      string jHead="{\"schema_version\":3,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
          +",\"account_server\":"+RadarQuote(snap.accountServer)+",\"observed_epoch\":"+IntegerToString((long)snap.timestampUtc)
          +",\"symbol\":"+RadarQuote(snap.symbol)+",\"timestamp_utc\":"+RadarQuote(TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS))
          +",\"m15_bias\":"+RadarQuote(snap.m15Bias)+",\"h1_bias\":"+RadarQuote(snap.h1Bias)+",\"h4_bias\":"+RadarQuote(snap.h4Bias)+",";
@@ -129,15 +129,15 @@ public:
          BoolJson(snap.sessionOk), BoolJson(snap.spreadOk), BoolJson(snap.newsOk)
       );
       string jS1 = StringFormat(
-         "\"strat_01\":{\"enabled\":%s,\"fvg_present\":%s,\"direction\":\"%s\",\"zone_low\":%.5f,\"zone_high\":%.5f},",
+         "\"strat_01\":{\"enabled\":%s,\"fvg_present\":%s,\"direction\":\"%s\",\"zone_low\":%.8f,\"zone_high\":%.8f},",
          BoolJson(snap.s1Enabled), BoolJson(snap.s1FvgPresent), snap.s1FvgDir, snap.s1ZoneLow, snap.s1ZoneHigh
       );
       string jS2 = StringFormat(
-         "\"strat_02\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"breakout_level\":%.5f,\"retest_touched\":%s},",
+         "\"strat_02\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"breakout_level\":%.8f,\"retest_touched\":%s},",
          BoolJson(snap.s2Enabled), BoolJson(snap.s2Active), snap.s2Dir, snap.s2Level, BoolJson(snap.s2RetestTouched)
       );
       string jS3 = StringFormat(
-         "\"strat_03\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"zone_low\":%.5f,\"zone_high\":%.5f,\"zone_mid\":%.5f,\"m15_reacted\":%s}",
+         "\"strat_03\":{\"enabled\":%s,\"active\":%s,\"direction\":%d,\"zone_low\":%.8f,\"zone_high\":%.8f,\"zone_mid\":%.8f,\"m15_reacted\":%s}",
          BoolJson(snap.s3Enabled), BoolJson(snap.s3Active), snap.s3Dir, snap.s3Low, snap.s3High, snap.s3Mid, BoolJson(snap.s3M15Reacted)
       );
 

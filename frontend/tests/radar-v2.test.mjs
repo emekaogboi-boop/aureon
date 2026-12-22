@@ -54,3 +54,27 @@ test("legacy snapshots may be shown only as legacy, not v2 evidence",()=>{
   legacy.evidence=snapshot.evidence;
   assert.equal(validRadar(legacy),false);
 });
+const v3 = structuredClone(snapshot);
+v3.schema_version=3;
+v3.evidence.gates.criteria.push(row("validation","BLOCKED"));
+v3.evidence.strat_01.decision=trace(["fvg_history","bias","liquidity_sweep","choch","displacement","fvg","midpoint_retrace","m1_confirmation","zone_valid","entry_price"].map(id=>row(id)));
+v3.evidence.strat_01.availability="Phase 5 validation lock; orders disabled";
+test("v3 accepts actual sequential criteria, but requires the validation lock",()=>{
+  assert.equal(validRadar(v3),true);
+  for (const mutate of [
+    s=>s.evidence.gates.criteria.find(c=>c.id==="validation").state="PASS",
+    s=>s.evidence.strat_01.decision.criteria.find(c=>c.id==="midpoint_retrace").state="WAIT",
+    s=>s.evidence.strat_01.decision.criteria.find(c=>c.id==="m1_confirmation").state="NOT_IMPLEMENTED",
+    s=>s.evidence.strat_01.decision.criteria.find(c=>c.id==="zone_valid").state="BLOCKED",
+    s=>s.strat_01.zone_high=s.strat_01.zone_low,
+  ]) {
+    const s=structuredClone(v3); mutate(s); assert.equal(validRadar(s),false);
+  }
+});
+test("v3 accepts a real waiting state; no readiness fabricated",()=>{
+  const s=structuredClone(v3);
+  for (const c of s.evidence.strat_01.decision.criteria)
+    if (c.id==="midpoint_retrace") c.state="WAIT"; else if (["m1_confirmation","entry_price"].includes(c.id)) c.state="NOT_EVALUATED";
+  assert.equal(validRadar(s),true);
+  assert.equal(radarFresh(s,(observed+36)*1000),false);
+});

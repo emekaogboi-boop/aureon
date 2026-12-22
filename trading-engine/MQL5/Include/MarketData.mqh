@@ -32,7 +32,7 @@ public:
    {
       string u = m_symbol;
       StringToUpper(u);
-      return (StringFind(u, "USTEC") >= 0 || StringFind(u, "NAS100") >= 0 || StringFind(u, "US500") >= 0 || StringFind(u, "US30") >= 0);
+      return (StringFind(u, "USTEC") >= 0 || StringFind(u, "NAS100") >= 0 || StringFind(u, "US100") >= 0 || StringFind(u, "US500") >= 0 || StringFind(u, "US30") >= 0);
    }
 
    bool IsWithinSession(datetime utcTime)
@@ -50,7 +50,7 @@ public:
       double ask = SymbolInfoDouble(m_symbol, SYMBOL_ASK);
       double bid = SymbolInfoDouble(m_symbol, SYMBOL_BID);
       double point = SymbolInfoDouble(m_symbol, SYMBOL_POINT);
-      if(point == 0.0) return 0;
+      if(point <= 0.0 || bid<=0.0 || ask<bid) return -1;
       return (int)MathRound((ask - bid) / point);
    }
 

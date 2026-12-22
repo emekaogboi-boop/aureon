@@ -1,6 +1,7 @@
 import { radarFresh } from "./workspace-state.mjs";
 // Server-route-only helpers. Never import this module from a client component.
 // No service-role key is used by the web application.
+const PHASE5_VALIDATION_LOCK = true;
 const cookieName = "__Host-aureon-session";
 const profilePattern = /^[A-Za-z0-9_-]{1,64}$/;
 const strategies = new Set(["STRAT_01_LIQUIDITY_CHOCH_FVG", "STRAT_02_BREAK_RETEST", "STRAT_03_BREAKER_BLOCK"]);
@@ -188,9 +189,9 @@ export function telemetryGET(req) {
     if (status && (String(status.account_login) !== String(profile.mt5_login) || status.execution_mode !== "DEMO")) throw new ApiError(503, "Unverified telemetry identity");
     const requested = commands[0].algo_enabled === true;
     return json({ account: profile, status: status ? {
-      ...status, algo_enabled: requested, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
-        !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
-    } : null, controls, trades, source: "supabase", master_requested: requested });
+      ...status, algo_enabled: !PHASE5_VALIDATION_LOCK && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
+        PHASE5_VALIDATION_LOCK || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
+    } : null, controls, trades, source: "supabase", validation_lock: PHASE5_VALIDATION_LOCK, master_requested: requested });
   });
 }
 export function commandPATCH(req) {
@@ -202,7 +203,7 @@ export function commandPATCH(req) {
     if (typeof input.enabled !== "boolean") throw new ApiError(400, "Explicit boolean required");
     let rows;
     if (input.action === "master") {
-      if (input.enabled && (profile.category !== "PERSONAL_DEMO" || profile.entry_release_enabled !== true))
+      if (input.enabled && (PHASE5_VALIDATION_LOCK || profile.category !== "PERSONAL_DEMO" || profile.entry_release_enabled !== true))
         throw new ApiError(403, "Demo release locked");
       rows = await scoped(ctx, profile, "aureon_account_commands", { select: "profile_id,algo_enabled" },
         { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ algo_enabled: input.enabled }) });

@@ -1,3 +1,5 @@
+#ifndef AUREON_FVG_DETECTOR_MQH
+#define AUREON_FVG_DETECTOR_MQH
 //+------------------------------------------------------------------+
 //|                                                 FVGDetector.mqh  |
 //|                        Aureon Phase 5 - MetaTrader 5 Expert Advisor|
@@ -54,9 +56,9 @@ public:
       int n = ArraySize(candles);
       if(n < 3) return 0;
 
-      const MqlRates c3 = candles[n - 3];
-      const MqlRates c2 = candles[n - 2];
-      const MqlRates c1 = candles[n - 1];
+      bool series=ArrayGetAsSeries(candles);
+      const MqlRates c3 = candles[series?2:n-3];
+      const MqlRates c1 = candles[series?0:n-1];
 
       if(side == "BID")
       {
@@ -121,3 +123,5 @@ public:
       return refinedMidpoint;
    }
 };
+
+#endif

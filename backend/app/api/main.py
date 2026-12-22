@@ -302,6 +302,8 @@ async def run_backtest(request: BacktestRequest):
         return {
             'success': True,
             'strategyId': request.strategyId,
+            'strategy_revision': 'legacy-pre-phase5',
+            'validation': 'NOT_PHASE5_PARITY',
             'message': f'Backtest executed on {request.symbol} ({request.strategyId})',
             'metrics': {
                 'netPnl': float(metrics.net_pnl),

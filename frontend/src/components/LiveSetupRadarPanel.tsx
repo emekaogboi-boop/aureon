@@ -38,9 +38,9 @@ function Criterion({ item }: { item: CriterionData }) {
 }
 const strategyIds = ["strat_01","strat_02","strat_03"] as const;
 const names = ["FVG scalper","Break & retest","Breaker block"];
-function LastDecision({ trace, now }: { trace: Trace; now: number }) {
+function LastDecision({ trace, now, isFvg }: { trace: Trace; now: number; isFvg: boolean }) {
   const age = trace.evaluated_epoch ? Math.max(0, Math.floor(now/1000-trace.evaluated_epoch)) : null;
-  return <><div className="au-radar-decision"><span className="au-muted au-small">{age === null ? "No decision this cycle" : age > 360 ? "Last decision · historical" : "Last closed-M5 evaluation"}</span>
+  return <><div className="au-radar-decision"><span className="au-muted au-small">{age === null ? "No decision this cycle" : age > 360 ? "Last decision · historical" : isFvg ? "Latest FVG observation" : "Last closed-M5 evaluation"}</span>
     <strong>{trace.stage}</strong>{trace.evaluated_epoch > 0 && <span className="au-small au-muted">{formatUtc(new Date(trace.evaluated_epoch*1000).toISOString())}</span>}</div>
     {!trace.criteria.length && <p className="au-small au-muted">No strategy criteria evaluated.</p>}
     {trace.criteria.map(item => <Criterion key={item.id} item={item} />)}</>;
@@ -74,9 +74,10 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
   const keys = Object.keys(symbols).filter(key => radarFresh(symbols[key], now));
   const key = keys.includes(selected) ? selected : keys[0] ?? "";
   const r = symbols[key];
-  const evidence = r?.schema_version === 2 ? r.evidence : undefined;
+  const evidence = r && [2,3].includes(r.schema_version ?? 0) ? r.evidence : undefined;
+  const phase5 = r?.schema_version === 3;
   const state = result.profileId === profileId ? result.state : "SYNCING";
-  const status = evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
+  const status = phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
   const current = evidence?.[activeStrategy];
   return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
     {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">
@@ -91,12 +92,12 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
           <div className="au-strategy-title"><h3>{names[strategyIds.indexOf(activeStrategy)]}</h3><Tag tone="neutral">Demo observation</Tag></div>
           <div className="au-strategy-state">{current.availability}</div>
           {activeStrategy === "strat_01" && <div className="au-info-box au-stack">
-            <strong className="au-small">M5 zone observation (existing detector)</strong>
+            <strong className="au-small">{phase5 ? "Qualified M5 setup zone" : "M5 zone observation (legacy detector)"}</strong>
             <span className="au-small">M15 bias: {r.m15_bias} · {evidence.fvg_observation}</span>
             {r.strat_01.fvg_present && <span className="au-small">{r.strat_01.direction} · {number(r.strat_01.zone_low,5)} – {number(r.strat_01.zone_high,5)} · Midpoint {number((r.strat_01.zone_low+r.strat_01.zone_high)/2,5)}</span>}
-            <span className="au-muted au-small">Price location is observational, not a required retracement or confirmation.</span>
+            <span className="au-muted au-small">{phase5 ? "Entry requires a closed M1 midpoint touch, a later M1 confirmation, and a fresh bid/ask within midpoint tolerance. Orders remain locked." : "Price location is observational, not a required retracement or confirmation."}</span>
           </div>}
-          <LastDecision trace={current.decision} now={now} />
+          <LastDecision trace={current.decision} now={now} isFvg={phase5 && activeStrategy === "strat_01"} />
         </section>}
       </>}
       <p className="au-small au-muted">Observed: {formatUtc(new Date(r.observed_epoch*1000).toISOString())} · {Math.max(0,Math.floor(now/1000-r.observed_epoch))}s ago</p>

@@ -42,8 +42,8 @@ void OnStart()
    CMarketData marketData("XAUUSD", PERIOD_M5);
    CMarketStructure marketStructure(2, 2, 1.5);
    CFVGDetector fvgDetector(1.0);
-   CFVGManager fvgManager(35, 1, 5, 3, 2.0);
+   CFVGManager fvgManager;
 
-   Print("All Aureon M5/M15 structure and FVG components successfully instantiated and verified.");
-   Print("VerifyGoldenParity completed successfully.");
+   Print("Legacy fixture loaded and components instantiated; no strategy parity assertion was performed.");
+   Print("Use VerifyPhase5Setup for Phase 5 synthetic MQL checks.");
 }
