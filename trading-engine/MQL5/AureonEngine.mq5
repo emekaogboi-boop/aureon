@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.61"
+#property version   "2.62"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -17,6 +17,7 @@
 #include "..\Include\BreakerBlock.mqh"
 #include "..\Include\NewsGuard.mqh"
 #include "..\Include\SetupRadar.mqh"
+#include "..\Include\ShadowLog.mqh"
 
 input group "=== Aureon Multi-Strategy Configuration ==="
 input string   InpSymbol              = ""; // Blank = auto-bind to attached chart symbol (_Symbol)
@@ -35,6 +36,7 @@ input bool     InpDemoOrdersEnabled  = false;
 input long     InpExpectedAccountLogin = 0;
 input string   InpExpectedAccountServer = "";
 input string   InpExpectedProfileId = "";
+input bool     InpEnableShadowLog    = true; // Observation only; does not enable orders
 input bool     InpEnableStrat01      = true;
 input bool     InpEnableStrat02      = true;
 input bool     InpEnableStrat03      = true;
@@ -76,6 +78,7 @@ double g_peakEquity=0.0, g_dayStartEquity=0.0; int g_currentDay=-1;
 bool g_bridgeAlgoEnabled=false, g_bridgeS1=false, g_bridgeS2=false, g_bridgeS3=false;
 bool g_bridgeNewsBlocked=true, g_bridgeNewsFlatten=false, g_bridgeLeaseValid=false;
 CRadarTrace g_trace1, g_trace2, g_trace3;
+CShadowLog g_shadow;
 datetime g_lastRadarPublished=0;
 string g_activeSymbol="";
 const bool AUREON_PHASE5_VALIDATION_LOCK=true; // Source-level release gate; not remotely or locally armable.
@@ -368,7 +371,7 @@ int OnInit()
       InpTargetRR<=0 || InpMaxOpenRiskPct<=0 || InpMaxOpenRiskPct>100 || InpMaxTradesPerDay<1 ||
       InpConsecutiveLoss<1 || InpMaxTickAgeSec<=0 || GetActiveRiskPct()<=0 || GetActiveRiskPct()>InpMaxOpenRiskPct ||
       GetActiveDailyLossPct()<=0 || GetActiveDailyLossPct()>100) return INIT_PARAMETERS_INCORRECT;
-   PrintFormat("Initializing Aureon v2.61 validation engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
+   PrintFormat("Initializing Aureon v2.62 validation engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
    g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
@@ -395,6 +398,7 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
+   g_shadow.Interrupt();
    delete g_marketData; delete g_marketStructure; delete g_fvgManager;
    delete g_riskStrat01; delete g_riskStrat02; delete g_riskStrat03;
    if(g_setupRadar!=NULL) { g_setupRadar.ClearObjects(); delete g_setupRadar; g_setupRadar=NULL; }
@@ -457,13 +461,14 @@ void CaptureJournalFill(int strategy,int direction,double stop,double tp,CRadarT
    FileWriteString(h,doc); FileFlush(h); FileClose(h);
 }
 
-bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRadarTrace &trace,datetime formation=0)
+bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRadarTrace &trace,string &blockedReason,datetime formation=0)
 {
+   blockedReason="";
    // The development lock cannot be bypassed by dashboard/lease settings.
    if(!CanSubmitStrategy(strategy) || risk==NULL)
-   { trace.Add("submission","Final entry gate","BLOCKED","Entry safety or validation lock"); return false; }
+   { trace.Add("submission","Final entry gate","BLOCKED","Entry safety or validation lock"); blockedReason="Entry safety or validation lock"; return false; }
    CEntryLock lock;
-   if(!lock.Acquire()) { trace.Stage("Account entry lock busy"); return false; }
+   if(!lock.Acquire()) { trace.Stage("Account entry lock busy"); blockedReason="Account entry lock busy"; return false; }
    // Under the lock, read actual deal history and exposure again.
    string tag=strategy==1?"STRAT_01_FVG":strategy==2?"STRAT_02_BR":"STRAT_03_BB";
    datetime utcNow=TimeGMT(), srvNow=TimeTradeServer();
@@ -474,28 +479,28 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    bool cooldownOk=strategy==1 || (history && (hist.lastFillUtc==0 || utcNow-hist.lastFillUtc>=30*60));
    bool unique=strategy!=1 || (formation>0 && formation>g_fvgLastAttempt && history && hist.lastFvgFormation<formation);
    trace.Gate("verified_history","Confirmed fill history",countOk && streakOk && cooldownOk && unique,"Deal limits, cooldown and setup uniqueness clear","Deal history unavailable, limit reached or setup already filled");
-   if(!countOk || !streakOk || !cooldownOk || !unique) { trace.Stage("Broker history gate blocked"); return false; }
+   if(!countOk || !streakOk || !cooldownOk || !unique) { trace.Stage("Broker history gate blocked"); blockedReason="Broker history gate blocked"; return false; }
    if(HasNettingConflict(g_activeSymbol) || HasStrategyExposure(g_activeSymbol,tag) || IsUSIndexBlockedByCorrelation(g_activeSymbol))
-   { trace.Stage("Exposure or netting conflict"); return false; }
+   { trace.Stage("Exposure or netting conflict"); blockedReason="Exposure or netting conflict"; return false; }
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    MqlDateTime day; TimeToStruct(utcNow,day);
    if(g_currentDay!=day.day_of_year || g_dayStartEquity<=0 || risk.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity))
-   { trace.Stage("Daily loss gate blocked"); return false; }
+   { trace.Stage("Daily loss gate blocked"); blockedReason="Daily loss gate blocked"; return false; }
    if(!g_marketData.IsWithinSession(utcNow) || (strategy==1 && (day.hour<7 || day.hour>=17)))
-   { trace.Stage("Outside instrument or FVG session"); return false; }
+   { trace.Stage("Outside instrument or FVG session"); blockedReason="Outside instrument or FVG session"; return false; }
    MqlTick tick;
    if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<tick.bid || !risk.ValidateSpread(g_marketData.GetSpreadPoints()))
-   { trace.Stage("Quote or spread gate blocked"); return false; }
+   { trace.Stage("Quote or spread gate blocked"); blockedReason="Quote or spread gate blocked"; return false; }
    if(strategy==1 && (!g_fvgManager.QuoteReady(g_fvgSetup,srvNow,tick.bid,tick.ask,g_fvgLastAttempt) || formation!=g_fvgSetup.formed))
-   { trace.Stage("Midpoint quote no longer eligible"); return false; }
+   { trace.Stage("Midpoint quote no longer eligible"); blockedReason="Midpoint quote no longer eligible"; return false; }
    double entry=0,tp=0, loss=0;
    bool levels=risk.NormalizeLevels(direction,tick,entry,stop,tp,InpTargetRR);
    double remaining=equity*(InpMaxOpenRiskPct-GetGlobalOpenRiskPct(g_activeSymbol,equity))/100.0;
    double lots=levels?risk.CalculateLotSize(equity,entry,stop,direction,AUREON_DEVIATION_POINTS,remaining,loss):0.0;
    trace.Gate("risk_size","Broker-aware risk sizing",lots>0,"Volume fits residual risk and margin","Stop, volume, price calculation, margin or risk budget rejected");
-   if(lots<=0) { trace.Stage("Risk sizing blocked"); return false; }
+   if(lots<=0) { trace.Stage("Risk sizing blocked"); blockedReason="Risk sizing blocked"; return false; }
    // Recheck the short-lived demo lease and native news gate immediately before the send.
-   if(!CanSubmitStrategy(strategy)) { trace.Stage("Final safety gate changed"); return false; }
+   if(!CanSubmitStrategy(strategy)) { trace.Stage("Final safety gate changed"); blockedReason="Final safety gate changed"; return false; }
    trace.Add("submission","Final entry gate","PASS","Safety checks passed before submission");
    string comment=tag;
    if(strategy==1) { g_fvgLastAttempt=formation; comment=tag+"@"+IntegerToString((long)formation); }
@@ -509,9 +514,42 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    return ok;
 }
 
+
+string ShadowGateReason()
+{
+   if(AUREON_PHASE5_VALIDATION_LOCK) return "Phase 5 validation lock";
+   if(g_executionUncertain) return "Uncertain broker execution";
+   if(!g_safetyController.CanExecuteOrder()) return "Local demo permission locked";
+   if(!g_bridgeLeaseValid) return "Bridge lease unavailable";
+   if(g_bridgeNewsBlocked) return "News blackout or unavailable feed";
+   if(!g_bridgeAlgoEnabled) return "Master entry gate paused";
+   return "Remote strategy disabled";
+}
+
+// Preserve the existing submission path. Shadow recording runs only when no
+// broker send was attempted, and never consumes or confirms a setup.
+bool SubmitOrShadow(int strategy,int direction,double stop,CRiskManager *risk,CRadarTrace &trace,
+                    datetime formation,const MqlTick &tick,datetime utc,bool bridgeEnabled)
+{
+   string reason="";
+   bool filled=false;
+   if(bridgeEnabled) filled=SubmitSignal(strategy,direction,stop,risk,trace,reason,strategy==1?formation:0);
+   else reason=ShadowGateReason();
+   if(InpEnableShadowLog && reason!="" && risk!=NULL && g_safetyController.IsBoundDemo())
+   {
+      double entry=direction>0?tick.ask:tick.bid;
+      double target=entry+direction*InpTargetRR*MathAbs(entry-stop);
+      double normalizedEntry=entry, normalizedStop=stop, normalizedTarget=target;
+      bool valid=risk.NormalizeLevels(direction,tick,normalizedEntry,normalizedStop,normalizedTarget,InpTargetRR);
+      g_shadow.Record(strategy,formation,direction,tick,valid?normalizedEntry:entry,
+         valid?normalizedStop:stop,valid?normalizedTarget:target,valid,reason,utc,g_marketData.GetSpreadPoints());
+   }
+   return filled;
+}
+
 void OnTick()
 {
-   if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
+   if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) { g_shadow.Interrupt(); return; }
    MqlTick latestTick;
    if(!SymbolInfoTick(g_activeSymbol,latestTick) || latestTick.bid<=0.0 || latestTick.ask<latestTick.bid) return;
    datetime srvNow=TimeTradeServer(), utcNow=TimeGMT();
@@ -522,6 +560,9 @@ void OnTick()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity>g_peakEquity) g_peakEquity=equity;
    if(g_currentDay!=day.day_of_year) { g_currentDay=day.day_of_year; g_dayStartEquity=equity; }
+
+   if(InpEnableShadowLog && g_shadow.Init(InpExpectedProfileId,InpExpectedAccountLogin,InpExpectedAccountServer,g_activeSymbol))
+      g_shadow.Tick(latestTick,utcNow,InpMaxTickAgeSec);
 
    // Pure observation continues when the demo order gates are paused.
    ObserveFvg(latestTick,utcNow,srvNow);
@@ -537,8 +578,8 @@ void OnTick()
    }
    if(canManage) ManageBreakEven(g_activeSymbol,latestTick.bid,latestTick.ask);
 
-   if(g_fvgSetup.ready && InpEnableStrat01 && g_bridgeS1)
-      SubmitSignal(1,g_fvgSetup.direction,g_fvgSetup.stop,g_riskStrat01,g_trace1,g_fvgSetup.formed);
+   if(g_fvgSetup.ready && InpEnableStrat01)
+      SubmitOrShadow(1,g_fvgSetup.direction,g_fvgSetup.stop,g_riskStrat01,g_trace1,g_fvgSetup.formed,latestTick,utcNow,g_bridgeS1);
 
    datetime barTime=iTime(g_activeSymbol,PERIOD_M5,1);
    if(barTime<=0 || barTime==g_lastEvaluatedBarTime || barTime+300>srvNow || srvNow-barTime-300>=300) return;
@@ -548,9 +589,9 @@ void OnTick()
    bool history3=ReadStrategyHistory(g_activeSymbol,InpMagicNumber,"STRAT_03_BB",utcNow,srvNow,h3);
    BreakRetestSignal s2=g_breakRetest.Evaluate(utcNow,latestTick.bid,latestTick.ask,history2?h2.entriesToday:-1,h2.lastFillUtc,g_trace2);
    BreakerSignal s3=g_breakerBlock.Evaluate(utcNow,latestTick.bid,latestTick.ask,history3?h3.entriesToday:-1,h3.lastFillUtc,g_trace3);
-   if(s2.valid && InpEnableStrat02 && g_bridgeS2 && SubmitSignal(2,s2.direction,s2.stopLoss,g_riskStrat02,g_trace2))
+   if(s2.valid && InpEnableStrat02 && SubmitOrShadow(2,s2.direction,s2.stopLoss,g_riskStrat02,g_trace2,g_breakRetest.GetFormation(),latestTick,utcNow,g_bridgeS2))
       g_breakRetest.ConfirmFill();
-   if(s3.valid && InpEnableStrat03 && g_bridgeS3 && SubmitSignal(3,s3.direction,s3.stopLoss,g_riskStrat03,g_trace3))
+   if(s3.valid && InpEnableStrat03 && SubmitOrShadow(3,s3.direction,s3.stopLoss,g_riskStrat03,g_trace3,g_breakerBlock.GetFormation(),latestTick,utcNow,g_bridgeS3))
       g_breakerBlock.ConfirmFill();
 }
-void OnTimer() { RefreshBridgeGateState(); PublishRadarSnapshot(); }
+void OnTimer() { if(g_safetyController!=NULL && !g_safetyController.IsBoundDemo()) g_shadow.Interrupt(); RefreshBridgeGateState(); PublishRadarSnapshot(); }

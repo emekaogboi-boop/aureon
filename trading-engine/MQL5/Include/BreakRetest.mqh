@@ -99,6 +99,8 @@ public:
    bool IsRetestTouched() const { return m_retestTouched; }
    int GetH1Bias() const { return m_h1Bias; }
 
+   datetime GetFormation() const { return m_breakoutTime; }
+
    void ConfirmFill() { m_setupActive=false; }
 
    BreakRetestSignal Evaluate(datetime utcNow, double bid, double ask, int tradesToday, datetime lastFillUtc, CRadarTrace &trace)

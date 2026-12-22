@@ -16,6 +16,8 @@ if str(ROOT_DIR) not in sys.path:
 from backend.app.news.calendar_provider import evaluate_news_state
 from backend.scripts.journal_reconcile import JournalSync
 JOURNAL_SYNC = JournalSync()
+from backend.scripts.shadow_sync import ShadowSync
+SHADOW_SYNC = ShadowSync()
 from backend.scripts.demo_gate import GATE_TTL_SECONDS, atomic_write, gate_line, master_enabled, strategy_flags, verify_demo_account
 
 try:
@@ -448,6 +450,14 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                 if events: supabase_request("POST","autopsy_events",events)
                 autopsy_offset=next_offset
         except (OSError,ValueError,RuntimeError): pass
+    # Shadow setup telemetry is independent of the trade journal and gate lease.
+    try:
+        check = mt5.account_info()
+        if (check is not None and int(check.login) == account_login and check.server == account_server
+                and check.trade_mode == 0):
+            SHADOW_SYNC.sync(files_dir, PROFILE_ID, account_login, account_server, SYMBOLS, supabase_request)
+    except Exception as exc:
+        print(f"Shadow sync unavailable: {type(exc).__name__}; will retry")
     return peak_equity, day_start_equity, current_day, autopsy_offset
 
 

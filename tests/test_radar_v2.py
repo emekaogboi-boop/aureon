@@ -38,7 +38,10 @@ class RadarTests(unittest.TestCase):
             self.assertNotIn(call,observer)
         self.assertIn("if(!g_safetyController.IsBoundDemo())",observer)
         self.assertIn("utcNow-g_lastRadarPublished<5",observer)
-        self.assertIn("void OnTimer() { RefreshBridgeGateState(); PublishRadarSnapshot(); }",text)
+        timer = text.split("void OnTimer()", 1)[1]
+        self.assertIn("RefreshBridgeGateState(); PublishRadarSnapshot();", timer)
+        for call in ("SubmitSignal(", "SubmitOrShadow(", ".Evaluate(", ".Buy(", ".Sell(", ".CloseAllForSymbol(", ".CancelPendingForSymbol("):
+            self.assertNotIn(call, timer)
         self.assertEqual(text.count("if(!CanSubmitStrategy("),2)
 
     def test_phase5_fvg_criteria_are_explicit(self):

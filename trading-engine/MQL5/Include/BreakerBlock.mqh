@@ -117,6 +117,8 @@ public:
    bool IsM15Reacted() const { return m_m15Reacted; }
    int GetH4Bias() const { return m_h4Bias; }
 
+   datetime GetFormation() const { return m_convertedTime; }
+
    void ConfirmFill() { m_breakerActive=false; }
 
    BreakerSignal Evaluate(datetime utcNow, double bid, double ask, int tradesToday, datetime lastFillUtc, CRadarTrace &trace)
