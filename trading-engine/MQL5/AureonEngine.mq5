@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.62"
+#property version   "2.63"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -13,6 +13,7 @@
 #include "..\Include\ExecutionEngine.mqh"
 #include "..\Include\SafetyController.mqh"
 #include "..\Include\DemoGate.mqh"
+#include "..\Include\DemoPilotRisk.mqh"
 #include "..\Include\BreakRetest.mqh"
 #include "..\Include\BreakerBlock.mqh"
 #include "..\Include\NewsGuard.mqh"
@@ -42,7 +43,7 @@ input bool     InpEnableStrat02      = true;
 input bool     InpEnableStrat03      = true;
 input double   InpRiskPersonalPct    = 1.00;
 input double   InpRiskPropFirmPct    = 0.10;
-input double   InpDailyLossPersonal  = 10.0;
+input double   InpDailyLossPersonal  = 20.0;
 input double   InpDailyLossPropFirm  = 1.5;
 input double   InpMaxDrawdownPropPct = 5.0;
 input double   InpMaxOpenRiskPct     = 3.0;
@@ -89,6 +90,37 @@ datetime g_fvgLastM1=0, g_fvgLastScan=0, g_fvgLastAttempt=0;
 datetime g_invalidFvgFormations[];
 bool g_executionUncertain=false;
 
+// Persistent across charts and terminal restarts. An unconfirmed broker result
+// must be reconciled by an operator; attaching another EA cannot clear it.
+string PilotOrderLatchKey()
+{
+   return "AUREON_UNCERTAIN_"+IntegerToString(InpExpectedAccountLogin);
+}
+bool PilotOrderLatched()
+{
+   string key=PilotOrderLatchKey();
+   if(!GlobalVariableCheck(key)) return false;
+   double value=0;
+   return !GlobalVariableGet(key,value) || value!=0;
+}
+
+
+bool PilotDailyHalted(DemoPilotRisk &p,double equity)
+{
+   if(!MathIsValidNumber(equity) || equity<=0) return true;
+   string key="AUREON_DAILY_HALT_"+IntegerToString(InpExpectedAccountLogin);
+   long day=(long)TimeGMT()/86400;
+   if(equity<=p.dailyReference*(1.0-p.dailyPct/100.0))
+   {
+      GlobalVariableSet(key,(double)day);
+      GlobalVariablesFlush();
+      return true;
+   }
+   if(!GlobalVariableCheck(key)) return false;
+   double stored=0;
+   return !GlobalVariableGet(key,stored) || stored>=(double)day;
+}
+
 
 double GetActiveRiskPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpRiskPropFirmPct : InpRiskPersonalPct; }
 double GetActiveDailyLossPct() { return (InpAccountProfile==PROFILE_PROP_FIRM) ? InpDailyLossPropFirm : InpDailyLossPersonal; }
@@ -110,7 +142,7 @@ void RefreshBridgeGateState()
 bool CanSubmitStrategy(int strategy)
 {
    RefreshBridgeGateState();
-   if(AUREON_PHASE5_VALIDATION_LOCK || g_executionUncertain || !g_bridgeAlgoEnabled || g_bridgeNewsBlocked || !g_safetyController.CanExecuteOrder()) return false;
+   if(AUREON_PHASE5_VALIDATION_LOCK || g_executionUncertain || PilotOrderLatched() || !g_bridgeAlgoEnabled || g_bridgeNewsBlocked || !g_safetyController.CanExecuteOrder()) return false;
    if(!InpEnableNewsGuard || g_newsGuard==NULL || g_newsGuard.IsEntryBlocked(TimeTradeServer())) return false;
    MqlTick tick;
    if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<=0) return false;
@@ -311,12 +343,15 @@ void PublishRadarSnapshot()
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
    MqlDateTime day; TimeToStruct(utcNow,day);
    bool dailyKnown=(g_currentDay==day.day_of_year && g_dayStartEquity>0.0 && equity>0.0);
-   bool dailyOk=dailyKnown && !g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity);
+   DemoPilotRisk pilot;
+   bool pilotReady=ReadDemoPilotRisk(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,pilot);
+   bool dailyOk=pilotReady && !PilotDailyHalted(pilot,equity) && PilotRemainingLoss(pilot,equity)>0 && dailyKnown &&
+      !g_riskStrat01.CheckDailyLossLimit(g_dayStartEquity,equity-g_dayStartEquity);
    bool openRiskOk=equity>0.0 && GetGlobalOpenRiskPct(g_activeSymbol,equity)<InpMaxOpenRiskPct;
    bool correlationOk=!IsUSIndexBlockedByCorrelation(g_activeSymbol);
    string commonBlock="";
    if(AUREON_PHASE5_VALIDATION_LOCK) commonBlock="Phase 5 validation lock; orders disabled";
-   else if(g_executionUncertain) commonBlock="Unconfirmed execution; reconcile broker history";
+   else if(g_executionUncertain || PilotOrderLatched()) commonBlock="Unconfirmed execution; reconcile broker history";
    else if(!localOk) commonBlock="Local demo arm or trade permission locked";
    else if(!g_bridgeLeaseValid) commonBlock="Bridge lease missing, stale or invalid";
    else if(!snap.newsOk) commonBlock="News blackout or unavailable calendar";
@@ -339,7 +374,7 @@ void PublishRadarSnapshot()
    gates.Add("fvg_spread","FVG spread only",!tickOk?"NOT_EVALUATED":snap.spreadOk?"PASS":"BLOCKED",!tickOk?"No fresh quote":snap.spreadOk?"Within FVG outer spread limit":"FVG outer spread limit exceeded");
    gates.Add("history","Rate history",historyOk?"PASS":"WAIT",historyOk?"M5 and M15 reads available":"Waiting for price history");
    gates.Add("session","Instrument session",snap.sessionOk?"PASS":"BLOCKED",snap.sessionOk?"Within session":"Outside instrument session");
-   gates.Add("daily_loss","Daily loss",!dailyKnown?"NOT_EVALUATED":dailyOk?"PASS":"BLOCKED",!dailyKnown?"EA daily baseline not reset yet":dailyOk?"Below current daily loss threshold":"Daily loss limit reached");
+   gates.Add("daily_loss","Daily loss",!pilotReady || !dailyKnown?"NOT_EVALUATED":dailyOk?"PASS":"BLOCKED",!pilotReady?"Durable demo baseline or risk lease unavailable":!dailyKnown?"EA daily baseline not reset yet":dailyOk?"Below current daily and drawdown boundaries":"Account loss limit reached");
    gates.Add("open_risk","Open risk",openRiskOk?"PASS":"BLOCKED",openRiskOk?"Below configured EA open-risk cap":"Open risk cap reached or equity unavailable");
    gates.Add("correlation","Index correlation",correlationOk?"PASS":"BLOCKED",correlationOk?"No index correlation block":"US index correlation cap");
    snap.availability1=StrategyRadarAvailability(InpEnableStrat01,g_bridgeS1,HasStrategyExposure(g_activeSymbol,"STRAT_01_FVG"),commonBlock,snap.spreadOk);
@@ -371,7 +406,7 @@ int OnInit()
       InpTargetRR<=0 || InpMaxOpenRiskPct<=0 || InpMaxOpenRiskPct>100 || InpMaxTradesPerDay<1 ||
       InpConsecutiveLoss<1 || InpMaxTickAgeSec<=0 || GetActiveRiskPct()<=0 || GetActiveRiskPct()>InpMaxOpenRiskPct ||
       GetActiveDailyLossPct()<=0 || GetActiveDailyLossPct()>100) return INIT_PARAMETERS_INCORRECT;
-   PrintFormat("Initializing Aureon v2.62 validation engine for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
+   PrintFormat("Initializing Aureon v2.63 demo pilot candidate for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
    g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
@@ -469,12 +504,18 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    { trace.Add("submission","Final entry gate","BLOCKED","Entry safety or validation lock"); blockedReason="Entry safety or validation lock"; return false; }
    CEntryLock lock;
    if(!lock.Acquire()) { trace.Stage("Account entry lock busy"); blockedReason="Account entry lock busy"; return false; }
+   // Initial pilot allows a single account-wide position, no pending/manual exposure.
+   // Read persistent baseline and configured caps under the same terminal entry lock.
+   DemoPilotRisk pilot;
+   if(!ReadDemoPilotRisk(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,pilot) ||
+      PilotOrderLatched() || PositionsTotal()!=0 || OrdersTotal()!=0)
+   { trace.Stage("Pilot risk lease or account exposure blocked"); blockedReason="Pilot risk lease or account exposure blocked"; return false; }
    // Under the lock, read actual deal history and exposure again.
    string tag=strategy==1?"STRAT_01_FVG":strategy==2?"STRAT_02_BR":"STRAT_03_BB";
    datetime utcNow=TimeGMT(), srvNow=TimeTradeServer();
    StrategyHistory hist;
    bool history=ReadStrategyHistory(g_activeSymbol,InpMagicNumber,tag,utcNow,srvNow,hist);
-   bool countOk=history && hist.entriesToday<(strategy==1?InpMaxTradesPerDay:2);
+   bool countOk=history && hist.entriesToday<(int)MathMin(strategy==1?InpMaxTradesPerDay:2,pilot.maxEntries[strategy-1]);
    bool streakOk=strategy!=1 || (history && hist.lossStreak<InpConsecutiveLoss);
    bool cooldownOk=strategy==1 || (history && (hist.lastFillUtc==0 || utcNow-hist.lastFillUtc>=30*60));
    bool unique=strategy!=1 || (formation>0 && formation>g_fvgLastAttempt && history && hist.lastFvgFormation<formation);
@@ -489,27 +530,83 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    if(!g_marketData.IsWithinSession(utcNow) || (strategy==1 && (day.hour<7 || day.hour>=17)))
    { trace.Stage("Outside instrument or FVG session"); blockedReason="Outside instrument or FVG session"; return false; }
    MqlTick tick;
-   if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<tick.bid || !risk.ValidateSpread(g_marketData.GetSpreadPoints()))
+   if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<tick.bid || !risk.ValidateSpread(g_marketData.GetSpreadPoints()) || g_marketData.GetSpreadPoints()>pilot.maxSpread[strategy-1])
    { trace.Stage("Quote or spread gate blocked"); blockedReason="Quote or spread gate blocked"; return false; }
    if(strategy==1 && (!g_fvgManager.QuoteReady(g_fvgSetup,srvNow,tick.bid,tick.ask,g_fvgLastAttempt) || formation!=g_fvgSetup.formed))
    { trace.Stage("Midpoint quote no longer eligible"); blockedReason="Midpoint quote no longer eligible"; return false; }
    double entry=0,tp=0, loss=0;
    bool levels=risk.NormalizeLevels(direction,tick,entry,stop,tp,InpTargetRR);
+   double losses[];
+   if(PilotDailyHalted(pilot,equity) || !PilotLossToday(InpMagicNumber,TimeGMT(),TimeTradeServer(),losses))
+   { trace.Stage("Account daily halt or strategy history unavailable"); blockedReason="Account daily halt or strategy history unavailable"; return false; }
+   double strategyRemaining=PilotStrategyRemaining(pilot,strategy,losses);
+   if(strategyRemaining<=0)
+   { trace.Stage("Strategy daily loss limit reached across all instruments"); blockedReason="Strategy daily loss limit reached"; return false; }
    double remaining=equity*(InpMaxOpenRiskPct-GetGlobalOpenRiskPct(g_activeSymbol,equity))/100.0;
+   remaining=MathMin(remaining,strategyRemaining);
+   remaining=MathMin(remaining,MathMin(PilotRemainingLoss(pilot,equity),equity*pilot.riskPct[strategy-1]/100.0));
    double lots=levels?risk.CalculateLotSize(equity,entry,stop,direction,AUREON_DEVIATION_POINTS,remaining,loss):0.0;
    trace.Gate("risk_size","Broker-aware risk sizing",lots>0,"Volume fits residual risk and margin","Stop, volume, price calculation, margin or risk budget rejected");
    if(lots<=0) { trace.Stage("Risk sizing blocked"); blockedReason="Risk sizing blocked"; return false; }
    // Recheck the short-lived demo lease and native news gate immediately before the send.
    if(!CanSubmitStrategy(strategy)) { trace.Stage("Final safety gate changed"); blockedReason="Final safety gate changed"; return false; }
+   DemoPilotRisk lastPilot;
+   double finalEquity=AccountInfoDouble(ACCOUNT_EQUITY);
+   MqlTick finalQuote;
+   if(!ReadDemoPilotRisk(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,lastPilot) ||
+      !MathIsValidNumber(finalEquity) || finalEquity<=0 || PilotDailyHalted(lastPilot,finalEquity) ||
+      !PilotLossToday(InpMagicNumber,TimeGMT(),TimeTradeServer(),losses) ||
+      loss>PilotStrategyRemaining(lastPilot,strategy,losses) ||
+      loss>MathMin(PilotRemainingLoss(lastPilot,finalEquity),finalEquity*lastPilot.riskPct[strategy-1]/100.0) ||
+      loss>finalEquity*GetActiveRiskPct()/100.0 || loss>finalEquity*InpMaxOpenRiskPct/100.0 ||
+      hist.entriesToday>=lastPilot.maxEntries[strategy-1] ||
+      g_marketData.GetSpreadPoints()>lastPilot.maxSpread[strategy-1] ||
+      !SymbolInfoTick(g_activeSymbol,finalQuote) || finalQuote.bid!=tick.bid || finalQuote.ask!=tick.ask ||
+      PositionsTotal()!=0 || OrdersTotal()!=0 || PilotOrderLatched())
+   { trace.Stage("Final pilot risk or quote changed"); blockedReason="Final pilot risk or quote changed"; return false; }
+   // Flush the uncertainty latch BEFORE any request can reach the broker.
+   if(GlobalVariableSet(PilotOrderLatchKey(),1.0)==0)
+   { trace.Stage("Cannot persist submission latch"); blockedReason="Cannot persist submission latch"; return false; }
+   GlobalVariablesFlush();
    trace.Add("submission","Final entry gate","PASS","Safety checks passed before submission");
    string comment=tag;
    if(strategy==1) { g_fvgLastAttempt=formation; comment=tag+"@"+IntegerToString((long)formation); }
    bool ok=direction>0?g_executionEngine.Buy(g_activeSymbol,lots,entry,stop,tp,comment):g_executionEngine.Sell(g_activeSymbol,lots,entry,stop,tp,comment);
-   if(!ok) g_executionUncertain=true; // Do not retry uncertain broker outcomes from this EA instance.
+   if(!ok) g_executionUncertain=true; // Persistent latch remains set on uncertain/rejected results.
+   else
+   {
+      // Do not clear on a retcode alone. Verify the reported deal and broker-side
+      // attached protection, including actual fill size and exact stop/target.
+      ulong deal=g_executionEngine.GetResultDeal();
+      bool protectedFill=false;
+      if(deal>0 && HistoryDealSelect(deal) && HistoryDealGetInteger(deal,DEAL_ENTRY)==DEAL_ENTRY_IN &&
+         HistoryDealGetInteger(deal,DEAL_MAGIC)==InpMagicNumber && HistoryDealGetString(deal,DEAL_SYMBOL)==g_activeSymbol &&
+         HistoryDealGetInteger(deal,DEAL_TYPE)==(direction>0?DEAL_TYPE_BUY:DEAL_TYPE_SELL) &&
+         MathAbs(HistoryDealGetDouble(deal,DEAL_VOLUME)-lots)<1e-8)
+      {
+         long id=HistoryDealGetInteger(deal,DEAL_POSITION_ID);
+         double tickSize=SymbolInfoDouble(g_activeSymbol,SYMBOL_TRADE_TICK_SIZE);
+         for(int i=PositionsTotal()-1;i>=0;i--)
+         {
+            if(PositionGetTicket(i)==0 || PositionGetInteger(POSITION_IDENTIFIER)!=id ||
+               PositionGetString(POSITION_SYMBOL)!=g_activeSymbol || PositionGetInteger(POSITION_MAGIC)!=InpMagicNumber) continue;
+            double actualLoss=0;
+            protectedFill=tickSize>0 && PositionGetDouble(POSITION_SL)>0 && PositionGetDouble(POSITION_TP)>0 &&
+               MathAbs(PositionGetDouble(POSITION_SL)-stop)<tickSize/2 &&
+               MathAbs(PositionGetDouble(POSITION_TP)-tp)<tickSize/2 &&
+               MathAbs(PositionGetDouble(POSITION_VOLUME)-lots)<1e-8 &&
+               risk.EstimateLoss(direction>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL,lots,PositionGetDouble(POSITION_PRICE_OPEN),stop,actualLoss) &&
+               actualLoss>0 && actualLoss<=remaining;
+         }
+      }
+      if(!protectedFill || GlobalVariableSet(PilotOrderLatchKey(),0.0)==0) g_executionUncertain=true;
+      GlobalVariablesFlush();
+   }
    trace.Add("execution","Broker execution",ok?"PASS":"BLOCKED",ok?"Full entry fill confirmed":"Rejected, partial or unconfirmed; reconcile broker history");
    trace.Stage(ok?"Broker entry fill confirmed":"Entry not fully confirmed; reconcile broker history");
    string strategyId=strategy==1?"STRAT_01_LIQUIDITY_CHOCH_FVG":strategy==2?"STRAT_02_BREAK_RETEST":"STRAT_03_BREAKER_BLOCK";
    if(ok) CaptureJournalFill(strategy,direction,stop,tp,trace);
+   if(g_executionUncertain) LogAutopsy(utcNow,strategyId,"pilot_execution_latched",g_marketData.GetSpreadPoints(),g_fvgBias);
    LogAutopsy(utcNow,strategyId,ok?"entry_filled":"entry_not_confirmed",g_marketData.GetSpreadPoints(),g_fvgBias);
    return ok;
 }
@@ -518,7 +615,7 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
 string ShadowGateReason()
 {
    if(AUREON_PHASE5_VALIDATION_LOCK) return "Phase 5 validation lock";
-   if(g_executionUncertain) return "Uncertain broker execution";
+   if(g_executionUncertain || PilotOrderLatched()) return "Uncertain broker execution";
    if(!g_safetyController.CanExecuteOrder()) return "Local demo permission locked";
    if(!g_bridgeLeaseValid) return "Bridge lease unavailable";
    if(g_bridgeNewsBlocked) return "News blackout or unavailable feed";
@@ -558,6 +655,11 @@ void OnTick()
    RefreshBridgeGateState();
    MqlDateTime day; TimeToStruct(utcNow,day);
    double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   // Observe the daily equity ceiling during open trades as well as before entries.
+   // A hit remains latched for UTC day even if the quote later rebounds.
+   DemoPilotRisk livePilot;
+   if(ReadDemoPilotRisk(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,livePilot))
+      PilotDailyHalted(livePilot,equity);
    if(equity>g_peakEquity) g_peakEquity=equity;
    if(g_currentDay!=day.day_of_year) { g_currentDay=day.day_of_year; g_dayStartEquity=equity; }
 

@@ -18,13 +18,14 @@ export default function StrategyControlsPanel({ controls, trades, busyId, onTogg
           <div className="au-strategy-title"><h3>{strategyName(c.strategy_id)}</h3><Tag tone={c.enabled ? "blue" : "neutral"} dot>{c.enabled ? "Enabled" : "Off"}</Tag></div>
           <p className="au-muted au-small au-wrap">{c.display_name}</p>
           <dl className="au-detail-list"><div className="au-detail-row"><dt>Risk / trade · stored</dt><dd>{number(c.risk_per_trade_pct, 3)}%</dd></div>
+            <div className="au-detail-row"><dt>Daily strategy loss · stored</dt><dd>{typeof c.daily_loss_pct==="number"?number(c.daily_loss_pct,3)+"%":"—"}</dd></div>
             <div className="au-detail-row"><dt>Trade cap / day · stored</dt><dd>{number(c.max_trades_per_day, 0)}</dd></div>
             <div className="au-detail-row"><dt>Spread cap · stored</dt><dd>{number(c.max_spread_points, 0)} pts</dd></div></dl>
           <div className="au-actions">
             <button className={"au-btn " + (c.enabled ? "" : "au-btn-primary")} disabled={busyId !== null} aria-pressed={c.enabled} onClick={() => onToggleStrategy(c)}>{busyId === c.strategy_id ? "Saving…" : c.enabled ? "Disable" : "Enable"}</button>
             <button className="au-btn" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : c.strategy_id)}>{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}Details</button>
           </div>
-          {expanded && <div className="au-info-box"><dl className="au-detail-list"><div className="au-detail-row"><dt>Recent records</dt><dd>{related.length}</dd></div><div className="au-detail-row"><dt>Setup state</dt><dd>See radar</dd></div></dl><p className="au-muted au-small">Stored risk settings are read-only pending engine validation.</p></div>}
+          {expanded && <div className="au-info-box"><dl className="au-detail-list"><div className="au-detail-row"><dt>Recent records</dt><dd>{related.length}</dd></div><div className="au-detail-row"><dt>Setup state</dt><dd>See radar</dd></div></dl><p className="au-muted au-small">Edit risk limits under Accounts & risk while paused. Engine release remains locked.</p></div>}
         </section>;
       })}</div>}
   </Panel>;

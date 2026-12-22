@@ -2,14 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { Lock, Server, ShieldCheck } from "lucide-react";
-import { type AccountProfile, profileQuery, secureFetch } from "@/src/lib/supabase";
-import { Empty, ErrorBanner, Metric, Panel, Tag, number } from "@/src/components/ui";
+import { type AccountProfile, type StrategyControlRow, profileQuery, secureFetch } from "@/src/lib/supabase";
+import { Empty, ErrorBanner, Panel, Tag } from "@/src/components/ui";
 
-interface Verification { verified: boolean; reason?: string; mt5_login?: number; mt5_server?: string }
+import RiskSettingsEditor from "./RiskSettingsEditor";
+
+interface Verification { verified: boolean; reason?: string; mt5_login?: number; mt5_server?: string; risk_config_revision?: number; pilot_risk_status?: string; daily_risk_reference?: number | null }
 export default function AccountManagerPanel() {
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [verify, setVerify] = useState<Verification | null>(null);
   const [error, setError] = useState("");
+  const [controls, setControls] = useState<StrategyControlRow[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [saved, setSaved] = useState(false);
   useEffect(() => {
     let cancelled = false; let sequence = 0;
     const load = async () => {
@@ -18,15 +24,15 @@ export default function AccountManagerPanel() {
         const data = await secureFetch("/api/account-profiles" + profileQuery());
         if (cancelled || run !== sequence) return;
         setAccount(data.profiles.find((p: AccountProfile) => p.id === data.active_profile_id) ?? null);
-        setVerify(data.verify); setError("");
+        setVerify(data.verify); setControls(data.controls ?? []); setPaused(data.paused === true); setError("");
       } catch (e) {
         if (cancelled || run !== sequence) return;
-        setVerify(null); setAccount(null); setError(e instanceof Error ? e.message : "Account unavailable");
+        setVerify(null); setAccount(null); setPaused(false); setControls([]); setError(e instanceof Error ? e.message : "Account unavailable");
       }
     };
     load(); const timer = setInterval(load, 15000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, []);
+  }, [refresh]);
   if (!account) return <Panel title="Account details"><ErrorBanner message={error} /><Empty title="Awaiting account details" /></Panel>;
   const eligible = account.category === "PERSONAL_DEMO" && account.entry_release_enabled;
   return <div className="au-page">
@@ -43,9 +49,16 @@ export default function AccountManagerPanel() {
         <div className="au-notice au-row" style={{marginTop:12}}><Lock size={15} />Real and prop execution remain locked in development.</div>
       </Panel>
     </div>
-    <Panel title="Stored risk settings" description="Read-only · these values are not yet validated as engine-enforced limits" actions={<Tag>Read only</Tag>}>
-      <div className="au-grid-3"><Metric label="Risk per trade" value={number(account.risk_pct,3)+"%"} /><Metric label="Daily loss limit" value={number(account.daily_loss_pct)+"%"} /><Metric label="Maximum drawdown" value={number(account.max_dd_pct)+"%"} /></div>
-      <dl className="au-detail-list" style={{marginTop:12}}><div className="au-detail-row"><dt>Risk basis</dt><dd>{account.risk_basis.replaceAll("_"," ")}</dd></div><div className="au-detail-row"><dt>Drawdown method</dt><dd>{account.dd_mode.replaceAll("_"," ")}</dd></div></dl>
+    {saved && <div className="au-notice" role="status">Risk settings saved. Await bridge confirmation; execution remains locked.</div>}
+    <RiskSettingsEditor key={account.id+":"+String(account.risk_config_revision)+":"+String(controls[0]?.risk_config_revision)}
+      account={account} controls={controls} paused={paused}
+      reportedReference={verify?.verified===true?verify.daily_risk_reference:null}
+      dailyHalted={verify?.verified===true&&verify.pilot_risk_status==="DAILY_LOSS_HALT"}
+      synced={verify?.verified===true && verify.pilot_risk_status==="BASELINE_AND_LIMITS_READY" &&
+        Number.isInteger(account.risk_config_revision) && verify.risk_config_revision===account.risk_config_revision}
+      onSaved={()=>{setSaved(true);setRefresh(n=>n+1);}} />
+    <Panel title="Account safety policy" description="Separate from editable daily loss limits.">
+      <dl className="au-detail-list"><div className="au-detail-row"><dt>Risk basis</dt><dd>{account.risk_basis.replaceAll("_"," ")}</dd></div><div className="au-detail-row"><dt>Drawdown method</dt><dd>{account.dd_mode.replaceAll("_"," ")}</dd></div></dl>
     </Panel>
   </div>;
 }

@@ -88,7 +88,14 @@ async function session(req) {
   return { token, user: await user(token) };
 }
 async function accounts(ctx) {
-  const rows = await db(ctx.token, "aureon_accounts", { select: publicAccountFields, owner_id: "eq." + ctx.user.id, order: "id.asc" });
+  const query = { select: publicAccountFields, owner_id: "eq." + ctx.user.id, order: "id.asc" };
+  let rows;
+  try { rows = await db(ctx.token, "aureon_accounts", {...query, select: publicAccountFields + ",risk_config_revision"}); }
+  catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 503) throw e;
+    // Existing deployments remain readable before the risk migration. Editing requires a real revision.
+    rows = await db(ctx.token, "aureon_accounts", query);
+  }
   if (rows.some(row => row.owner_id !== ctx.user.id || !profilePattern.test(row.id))) throw new ApiError(503, "Invalid account response");
   return rows.map(({ owner_id: _owner, ...row }) => row);
 }
@@ -164,7 +171,10 @@ export function profilesGET(req) {
     const id = queryProfile(req);
     const active = id ? await requireProfile(ctx, id) : profiles[0];
     const verify = active ? await state(ctx, active, "VERIFICATION") : null;
-    return json({ profiles, active_profile_id: active?.id ?? null, verify: verify?.payload ?? null });
+    const controls = active ? await scoped(ctx, active, "aureon_strategy_controls", { select: "*", order: "strategy_id.asc" }) : [];
+    const commands = active ? await scoped(ctx, active, "aureon_account_commands", { select: "profile_id,algo_enabled" }) : [];
+    return json({ profiles, active_profile_id: active?.id ?? null, verify: verify?.payload ?? null, controls,
+      paused: commands.length === 1 && commands[0].algo_enabled === false });
   });
 }
 export function profilesPOST(req) {
@@ -214,6 +224,28 @@ export function commandPATCH(req) {
     const ctx = await session(req);
     const input = await body(req);
     const profile = await requireProfile(ctx, input.profile_id);
+    if (input.action === "risk_config") {
+      const validPct = v => typeof v === "number" && Number.isFinite(v) && v>=.001 && v<=100 && Math.abs(v*1000-Math.round(v*1000))<1e-8;
+      if (!Number.isInteger(profile.risk_config_revision)) throw new ApiError(409, "Risk settings migration required");
+      if (input.revision !== profile.risk_config_revision) throw new ApiError(409, "Risk settings changed; reload");
+      if (Object.keys(input).some(k=>!["action","profile_id","revision","risk_pct","daily_loss_pct","strategies"].includes(k)) ||
+          !validPct(input.risk_pct) || !validPct(input.daily_loss_pct) || input.risk_pct>input.daily_loss_pct ||
+          !Array.isArray(input.strategies) || input.strategies.length!==strategies.size ||
+          new Set(input.strategies.map(v=>v?.strategy_id)).size!==strategies.size ||
+          input.strategies.some(v=>!v || typeof v!=="object" || Array.isArray(v) ||
+            Object.keys(v).some(k=>!["strategy_id","risk_per_trade_pct","daily_loss_pct"].includes(k)) ||
+            !strategies.has(v.strategy_id) || !validPct(v.risk_per_trade_pct) || !validPct(v.daily_loss_pct) ||
+            v.risk_per_trade_pct>input.risk_pct || v.daily_loss_pct>input.daily_loss_pct || v.risk_per_trade_pct>v.daily_loss_pct))
+        throw new ApiError(400, "Enter valid risk percentages; strategy limits cannot exceed account limits");
+      const commands = await scoped(ctx,profile,"aureon_account_commands",{select:"profile_id,algo_enabled"});
+      if (commands.length!==1 || commands[0].algo_enabled!==false) throw new ApiError(409,"Pause account before editing risk");
+      const result=await sb("/rest/v1/rpc/aureon_save_risk_config",ctx.token,{method:"POST",body:JSON.stringify({
+        p_profile_id:profile.id,p_expected_revision:input.revision,p_risk_pct:input.risk_pct,
+        p_daily_loss_pct:input.daily_loss_pct,p_strategies:input.strategies
+      })});
+      if(result?.profile_id!==profile.id || result?.revision!==input.revision+1) throw new ApiError(409,"Risk settings not confirmed");
+      return json({ok:true,profile_id:profile.id,revision:result.revision});
+    }
     if (typeof input.enabled !== "boolean") throw new ApiError(400, "Explicit boolean required");
     let rows;
     if (input.action === "master") {

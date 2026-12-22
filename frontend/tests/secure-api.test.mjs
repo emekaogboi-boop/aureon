@@ -28,6 +28,7 @@ function mock(overrides = {}) {
     assert.equal(options.headers.Authorization, "Bearer " + token);
     const table = u.pathname.split("/").at(-1);
     if (table === "aureon_accounts") return reply(overrides.accounts ?? [profile]);
+    if (table === "aureon_save_risk_config") return reply(overrides[table] ?? {profile_id:"demo-a",revision:1});
     assert.equal(u.searchParams.get("profile_id"), "eq.demo-a");
     if (typeof overrides[table] === "function") return overrides[table](u, options);
     return reply(overrides[table] ?? (table === "aureon_account_commands" ? [{ profile_id: "demo-a", algo_enabled: false }] : []));
@@ -159,4 +160,37 @@ test("journal does not query live or prop broker records",async()=>{
   const result=await (await journalGET(request("/api/journal?profile_id=demo-a"))).json();
   assert.deepEqual(result.rows,[]);assert.equal(result.complete,false);
   assert.equal(calls.filter(c=>c.u.pathname.includes("aureon_journal")).length,0);
+});
+
+const riskProfile={...profile,risk_config_revision:0};
+const riskInput={action:"risk_config",profile_id:"demo-a",revision:0,risk_pct:1,daily_loss_pct:10,
+  strategies:["STRAT_01_LIQUIDITY_CHOCH_FVG","STRAT_02_BREAK_RETEST","STRAT_03_BREAKER_BLOCK"].map(strategy_id=>({strategy_id,risk_per_trade_pct:1,daily_loss_pct:10}))};
+test("risk configuration is a single scoped authenticated RPC and never changes release",async()=>{
+  const calls=mock({accounts:[riskProfile]});
+  assert.equal((await commandPATCH(request("/api","PATCH",riskInput))).status,200);
+  const rpc=calls.filter(c=>c.u.pathname.endsWith("/rpc/aureon_save_risk_config"));
+  assert.equal(rpc.length,1);
+  assert.deepEqual(JSON.parse(rpc[0].options.body),{p_profile_id:"demo-a",p_expected_revision:0,p_risk_pct:1,p_daily_loss_pct:10,p_strategies:riskInput.strategies});
+  assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
+});
+test("risk configuration refuses unsafe or inconsistent fields before RPC",async()=>{
+  for(const change of [{entry_release_enabled:true},{revision:1},{daily_loss_pct:0},{risk_pct:1.0001},
+    {strategies:[...riskInput.strategies.slice(0,2),riskInput.strategies[0]]},
+    {strategies:riskInput.strategies.map(c=>({...c,daily_loss_pct:11}))},
+    {strategies:riskInput.strategies.map(c=>({...c,risk_per_trade_pct:2}))}]){
+    const calls=mock({accounts:[riskProfile]});
+    const res=await commandPATCH(request("/api","PATCH",{...riskInput,...change}));
+    assert.ok([400,409].includes(res.status));
+    assert.equal(calls.filter(c=>c.u.pathname.includes("/rpc/")).length,0);
+  }
+});
+test("risk save rejects armed, foreign and unmigrated profiles",async()=>{
+  for(const [overrides,input,status] of [
+    [{accounts:[riskProfile],aureon_account_commands:[{profile_id:"demo-a",algo_enabled:true}]},riskInput,409],
+    [{accounts:[riskProfile]},{...riskInput,profile_id:"demo-b"},404],
+    [{accounts:[profile]},riskInput,409]]) {
+    const calls=mock(overrides);
+    assert.equal((await commandPATCH(request("/api","PATCH",input))).status,status);
+    assert.equal(calls.filter(c=>c.u.pathname.includes("/rpc/")).length,0);
+  }
 });

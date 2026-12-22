@@ -36,6 +36,8 @@ export interface StrategyControlRow {
   display_name: string;
   enabled: boolean;
   risk_per_trade_pct: number;
+  daily_loss_pct?: number;
+  risk_config_revision?: number;
   max_trades_per_day: number;
   max_spread_points: number;
   updated_at_utc: string;
@@ -74,6 +76,7 @@ export interface AccountProfile {
   max_dd_pct: number;
   dd_mode: string;
   entry_release_enabled: boolean;
+  risk_config_revision?: number;
 }
 
 export function selectedProfileId(): string {
