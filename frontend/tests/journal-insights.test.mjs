@@ -38,3 +38,13 @@ test("session and ATR buckets use available evidence only",()=>{
  assert.equal(gap.find(g=>g.name.includes("XAUUSD")).eligible,true);
  assert.match(groupSetups(rows,"session")[0].name,/07–12 UTC/);
 });
+
+test("all 12 forward cohorts include empty combinations and exclude unverified outcomes",()=>{
+  const a=answerJournal("Compare all strategies and pairs",[
+    trade({symbol:"XAUUSDm"}),trade({symbol:"BTCUSDm",strategy_id:"STRAT_02_BREAK_RETEST",revision:"BREAK_RETEST_V2",pnl:-10,pnl_r:-.5}),
+    trade({symbol:"BTCUSDm",status:"OPEN"}),trade({symbol:"EURUSDm",revision:"UNKNOWN"})],true);
+  assert.equal(a.groups.length,12);
+  assert.equal(a.groups.reduce((sum,g)=>sum+g.closed,0),2);
+  assert.equal(a.groups.find(g=>g.name==="BTCUSDm · Break & retest").net,-10);
+  assert.ok(a.groups.every(g=>!g.eligible));
+});

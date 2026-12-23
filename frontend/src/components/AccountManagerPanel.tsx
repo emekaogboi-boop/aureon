@@ -54,6 +54,7 @@ export default function AccountManagerPanel() {
       account={account} controls={controls} paused={paused}
       reportedReference={verify?.verified===true?verify.daily_risk_reference:null}
       dailyHalted={verify?.verified===true&&verify.pilot_risk_status==="DAILY_LOSS_HALT"}
+      drawdownHalted={verify?.verified===true&&verify.pilot_risk_status==="MAX_DD_HALT"}
       synced={verify?.verified===true && verify.pilot_risk_status==="BASELINE_AND_LIMITS_READY" &&
         Number.isInteger(account.risk_config_revision) && verify.risk_config_revision===account.risk_config_revision}
       onSaved={()=>{setSaved(true);setRefresh(n=>n+1);}} />

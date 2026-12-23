@@ -92,3 +92,14 @@ test("v4 requires a one-attempt gate and only permits gold on the isolated pilot
   s.evidence.gates.criteria.find(c=>c.id==="pilot_attempt").state="BLOCKED";
   assert.equal(validRadar(s),true);
 });
+
+test("v5 requires slot and execution latch and permits exactly four demo symbols",()=>{
+  const s=structuredClone(v3);
+  s.schema_version=5;s.profile_id="local-validation-261";
+  s.evidence.gates.criteria.find(c=>c.id==="validation").state="PASS";
+  s.evidence.gates.criteria.push(row("account_slot","PASS"),row("execution_latch","PASS"));
+  for(const symbol of ["XAUUSDm","BTCUSDm","EURUSDm","USTECm"]) assert.equal(validRadar({...s,symbol}),true);
+  assert.equal(validRadar({...s,symbol:"US30m"}),false);
+  assert.equal(validRadar({...s,profile_id:"other"}),false);
+  s.evidence.gates.criteria.pop();assert.equal(validRadar(s),false);
+});

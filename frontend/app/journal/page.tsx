@@ -8,7 +8,7 @@ import type { JournalData } from "@/src/lib/journal-types";
 import { answerJournal, explainTrade, summarize } from "@/src/lib/journal-insights.mjs";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultClass, resultTone, strategyName, formatUtc } from "@/src/components/ui";
 
-const suggestions=["Which FVG setups perform best?","Compare FVG sessions","Compare FVG gap sizes","Why did the latest win happen?","Why did the latest loss happen?","Review losses and exit reasons","Summarize my journal"];
+const suggestions=["Compare all strategies and pairs","Which FVG setups perform best?","Compare FVG sessions","Compare FVG gap sizes","Why did the latest win happen?","Why did the latest loss happen?","Review losses and exit reasons","Summarize my journal"];
 export default function JournalPage() {
   const [archive,setArchive]=useState<{profile:string;rows:TradeJournalRow[]}|null>(null);
   const [archiveError,setArchiveError]=useState("");
@@ -63,7 +63,7 @@ export default function JournalPage() {
     </>}/>
     <ErrorBanner message={error ? error+" · Verified journal needs the Phase 6 staging migration and bridge." : ""}/>
     <div className="au-journal-context">
-      <div className="au-row"><ShieldCheck size={19}/><div><strong>{current?.account.label??"Selected account"}</strong><p className="au-small au-muted">{current?.account.category?.replaceAll("_"," ")??"Account-scoped"} · Entries remain locked</p></div></div>
+      <div className="au-row"><ShieldCheck size={19}/><div><strong>{current?.account.label??"Selected account"}</strong><p className="au-small au-muted">{current?.account.category?.replaceAll("_"," ")??"Account-scoped"} · Account-scoped journal</p></div></div>
       <div className="au-row au-journal-period" aria-label="Journal period">{[7,30,90].map(d=><button key={d} type="button" aria-pressed={days===d} className={"au-btn"+(days===d?" au-journal-active":"")} onClick={()=>setDays(d)}>{d}d</button>)}</div>
       <div><Tag tone={current?.complete?"good":"neutral"} dot>{current?.complete?"Broker history synced":sync?.status==="PARTIAL"?"Reconciling history":sync?.status==="ERROR"?"Sync error":loading?"Loading":"Awaiting verified sync"}</Tag><p className="au-small au-muted">{sync?.history_through_utc?formatUtc(sync.history_through_utc):"No verified scan yet"}</p></div>
     </div>
@@ -86,7 +86,7 @@ export default function JournalPage() {
         <h3>{answer.title}</h3>
         {answer.lines.map((line,i)=><p key={i}>{line}</p>)}
         {answer.groups.length>0&&<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Setup cohort</th><th>Closed</th><th>Win rate</th><th>Net P&L</th><th>Mean R</th><th>Risk evidence</th></tr></thead><tbody>
-          {answer.groups.map(g=><tr key={g.name}><td>{g.name}</td><td>{g.closed}</td><td>{number(g.winRate,1)}%</td><td className={resultClass(g.net)}>{signed(g.net)} {g.currency}</td><td className={resultClass(g.meanR)}>{g.meanR===null?"—":signed(g.meanR)+"R"}</td><td><Tag tone={g.eligible?"good":"neutral"}>{g.rCount}/{g.closed}{g.eligible?" · eligible":""}</Tag></td></tr>)}
+          {answer.groups.map(g=><tr key={g.name}><td>{g.name}</td><td>{g.closed}</td><td>{g.winRate===null?"—":number(g.winRate,1)+"%"}</td><td className={resultClass(g.net)}>{g.net===null?"—":signed(g.net)+" "+g.currency}</td><td className={resultClass(g.meanR)}>{g.meanR===null?"—":signed(g.meanR)+"R"}</td><td><Tag tone={g.eligible?"good":"neutral"}>{g.rCount}/{g.closed}{g.eligible?" · eligible":""}</Tag></td></tr>)}
         </tbody></table></div>}
       </div>
       <form className="au-journal-ask" onSubmit={e=>{e.preventDefault();ask(query);}}><input value={query} className="au-input" maxLength={240} onChange={e=>setQuery(e.target.value)} placeholder="Ask about setups, wins, losses or costs…" aria-label="Journal question"/><button className="au-btn au-journal-send" type="submit" disabled={!query.trim()} aria-label="Ask journal"><ArrowUp size={18}/>Ask</button></form>

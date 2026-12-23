@@ -132,7 +132,7 @@ async function pilotValidationLocked(ctx, profile) {
       profile.entry_release_enabled !== true) return PHASE5_VALIDATION_LOCK;
   const verification = await state(ctx, profile, "VERIFICATION");
   const v = verification?.payload;
-  return !(v?.verified === true && v.pilot_v264_ready === true &&
+  return !(v?.verified === true && v.forward_v265_ready === true &&
     v.pilot_risk_status === "BASELINE_AND_LIMITS_READY" &&
     String(v.mt5_login) === String(profile.mt5_login) && v.mt5_server === profile.mt5_server);
 }
@@ -225,7 +225,7 @@ export function telemetryGET(req) {
     const validationLock = await pilotValidationLocked(ctx, profile);
     return json({ account: profile, status: status ? {
       ...status, algo_enabled: !validationLock && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
-        validationLock || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
+        ["DAILY_LOSS_HALT","MAX_DD_HALT"].includes(status.gate_state) ? status.gate_state : validationLock || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
     } : null, controls, trades, trades_source, source: "supabase", validation_lock: validationLock, master_requested: requested });
   });
 }

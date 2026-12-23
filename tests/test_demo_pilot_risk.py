@@ -39,7 +39,7 @@ class PilotTests(unittest.TestCase):
     def test_restart_preserves_day_and_peak(self):
         self.update(allow_initialize=True)
         self.update(1050,START+10)
-        self.update(950,START+20)
+        self.update(1010,START+20)
         f=self.lease().split("|")
         self.assertEqual(list(map(float,f[6:8])),[1000,1050])
         self.assertEqual(json.loads(baseline_path(self.folder,ACCOUNT).read_text())["initial"],1000)
@@ -78,12 +78,13 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(list(map(float,self.lease().split("|")[10:13])),[.25,.25,.25])
 
     def test_1000_to_900_halts_for_rest_of_utc_day(self):
-        self.update(allow_initialize=True)
-        self.assertEqual(self.update(901,START+10),"BASELINE_AND_LIMITS_READY")
-        self.assertEqual(self.update(900,START+20),"DAILY_LOSS_HALT")
+        profile={**PROFILE,"max_dd_pct":30}
+        self.update(allow_initialize=True,profile=profile)
+        self.assertEqual(self.update(901,START+10,profile=profile),"BASELINE_AND_LIMITS_READY")
+        self.assertEqual(self.update(900,START+20,profile=profile),"DAILY_LOSS_HALT")
         self.assertEqual(self.lease(),"")
-        self.assertEqual(self.update(950,START+30),"DAILY_LOSS_HALT")
-        self.assertEqual(self.update(950,START+40,profile={**PROFILE,"daily_loss_pct":20}),"DAILY_LOSS_HALT")
+        self.assertEqual(self.update(950,START+30,profile=profile),"DAILY_LOSS_HALT")
+        self.assertEqual(self.update(950,START+40,profile={**profile,"daily_loss_pct":20}),"DAILY_LOSS_HALT")
 
     def test_strategy_daily_limits_follow_revision_not_source_defaults(self):
         controls=[dict(c,risk_config_revision=1,daily_loss_pct=d) for c,d in zip(CONTROLS,[2,4,7])]
@@ -100,7 +101,21 @@ class PilotTests(unittest.TestCase):
 
     def test_report_uses_persisted_reference_even_on_halt(self):
         self.update(allow_initialize=True)
-        self.assertEqual(self.update(900,START+10),"DAILY_LOSS_HALT")
-        self.assertEqual(daily_reference_for_report(self.folder,ACCOUNT,START+10,"DAILY_LOSS_HALT"),1000)
+        self.assertEqual(self.update(900,START+10),"MAX_DD_HALT")
+        self.assertEqual(daily_reference_for_report(self.folder,ACCOUNT,START+10,"MAX_DD_HALT"),1000)
         self.assertIsNone(daily_reference_for_report(self.folder,ACCOUNT,START+41,"DAILY_LOSS_HALT"))
         self.assertIsNone(daily_reference_for_report(self.folder,ACCOUNT,START+10,"BASELINE_OR_LIMITS_INVALID"))
+
+
+    def test_static_drawdown_permanently_latches_even_after_rebound(self):
+        profile={**PROFILE,"dd_mode":"STATIC"}
+        self.update(allow_initialize=True,profile=profile)
+        self.assertEqual(self.update(950,START+10,profile=profile),"MAX_DD_HALT")
+        self.assertEqual(self.update(1000,START+20,profile=profile),"MAX_DD_HALT")
+        self.assertEqual(self.lease(),"")
+
+    def test_verified_managed_exposure_can_roll_at_midnight(self):
+        start=86400*20001-10
+        self.update(1000,start,allow_initialize=True)
+        self.assertEqual(self.update(990,start+20,flat=False,rollover_managed=True),"BASELINE_AND_LIMITS_READY")
+        self.assertEqual(list(map(float,self.lease().split("|")[6:8])),[1000,1000])

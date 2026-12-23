@@ -1,6 +1,6 @@
 #property copyright "Aureon"
 #property link      "https://github.com"
-#property version   "2.64"
+#property version   "2.65"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -34,7 +34,7 @@ input ENUM_ACCOUNT_PROFILE InpAccountProfile = PROFILE_PERSONAL_LIVE;
 input string   InpConfirmLivePhrase  = "";
 input group "=== Isolated Personal Demo Binding ==="
 input bool     InpDemoOrdersEnabled  = false;
-input bool     InpEnableSupervisedPilot = false; // Gold, one broker submission only; default locked
+input bool     InpEnableDemoForwardTest = false; // All four approved demo symbols; default locked
 input long     InpExpectedAccountLogin = 0;
 input string   InpExpectedAccountServer = "";
 input string   InpExpectedProfileId = "";
@@ -83,43 +83,18 @@ CRadarTrace g_trace1, g_trace2, g_trace3;
 CShadowLog g_shadow;
 datetime g_lastRadarPublished=0;
 string g_activeSymbol="";
-const bool AUREON_PHASE5_VALIDATION_LOCK=true; // Locked except explicit supervised demo scope below.
+const bool AUREON_PHASE5_VALIDATION_LOCK=true; // Locked except explicit forward demo scope below.
 bool ValidationLocked()
 {
    return AUREON_PHASE5_VALIDATION_LOCK &&
-      !(InpEnableSupervisedPilot && InpExpectedProfileId=="local-validation-261" &&
-        g_activeSymbol=="XAUUSDm" && InpExecutionMode=="DEMO" &&
+      !(InpEnableDemoForwardTest && InpExpectedProfileId=="local-validation-261" &&
+        (g_activeSymbol=="XAUUSDm" || g_activeSymbol=="BTCUSDm" || g_activeSymbol=="EURUSDm" || g_activeSymbol=="USTECm") && InpExecutionMode=="DEMO" &&
         InpAccountProfile==PROFILE_PERSONAL_LIVE && !InpAllowLiveTrading &&
         InpExpectedAccountLogin>0 && InpExpectedAccountServer!="" &&
         InpRiskPersonalPct>0 && InpRiskPersonalPct<=1.0 &&
         InpDailyLossPersonal>0 && InpDailyLossPersonal<=20.0 &&
         InpEnableNewsGuard && InpNewsPreMinutes>=5 && InpNewsPostMinutes>=5 &&
         InpMagicNumber==20261218 && !MQLInfoInteger(MQL_TESTER));
-}
-string PilotAttemptFile()
-{
-   return "aureon_pilot_attempt_v264_"+IntegerToString(InpExpectedAccountLogin)+".txt";
-}
-string PilotAttemptKey()
-{
-   return "AUREON_V264_ATTEMPT_"+IntegerToString(InpExpectedAccountLogin);
-}
-bool PilotAttemptUsed()
-{
-   return FileIsExist(PilotAttemptFile()) || GlobalVariableCheck(PilotAttemptKey());
-}
-// Call only while holding the account entry lock. A failed/rejected attempt is
-// never retried automatically. Two independent persistent markers fail closed.
-bool ClaimPilotAttempt()
-{
-   if(PilotAttemptUsed() || GlobalVariableSet(PilotAttemptKey(),1.0)==0) return false;
-   GlobalVariablesFlush();
-   int h=FileOpen(PilotAttemptFile(),FILE_WRITE|FILE_TXT|FILE_ANSI);
-   if(h==INVALID_HANDLE) return false;
-   string record=InpExpectedProfileId+"|"+IntegerToString((long)TimeGMT());
-   uint written=FileWriteString(h,record);
-   FileFlush(h); FileClose(h);
-   return written==(uint)StringLen(record) && FileIsExist(PilotAttemptFile());
 }
 const int AUREON_DEVIATION_POINTS=20;
 FvgSetup g_fvgSetup;
@@ -134,18 +109,51 @@ string PilotOrderLatchKey()
 {
    return "AUREON_UNCERTAIN_"+IntegerToString(InpExpectedAccountLogin);
 }
+string PilotUncertaintyFile()
+{
+   return "aureon_forward_uncertain_v265_"+IntegerToString(InpExpectedAccountLogin)+".txt";
+}
 bool PilotOrderLatched()
 {
+   if(FileIsExist(PilotUncertaintyFile())) return true;
    string key=PilotOrderLatchKey();
    if(!GlobalVariableCheck(key)) return false;
    double value=0;
    return !GlobalVariableGet(key,value) || value!=0;
 }
-
+// Only called under the account entry lock. Persist before sending. A crash,
+// rejection, unprotected fill or partial result requires operator reconciliation.
+bool PersistPilotSubmission()
+{
+   if(PilotOrderLatched() || GlobalVariableSet(PilotOrderLatchKey(),1.0)==0) return false;
+   GlobalVariablesFlush();
+   int h=FileOpen(PilotUncertaintyFile(),FILE_WRITE|FILE_TXT|FILE_ANSI);
+   if(h==INVALID_HANDLE) return false;
+   string record=InpExpectedProfileId+"|"+g_activeSymbol+"|"+IntegerToString((long)TimeGMT());
+   uint written=FileWriteString(h,record);
+   FileFlush(h); FileClose(h);
+   return written==(uint)StringLen(record) && FileIsExist(PilotUncertaintyFile());
+}
+bool ClearVerifiedSubmission()
+{
+   // A crash between deletion and clearing still leaves the terminal latch set.
+   if(!FileDelete(PilotUncertaintyFile()) || FileIsExist(PilotUncertaintyFile())) return false;
+   if(GlobalVariableSet(PilotOrderLatchKey(),0.0)==0) return false;
+   GlobalVariablesFlush();
+   return true;
+}
 
 bool PilotDailyHalted(DemoPilotRisk &p,double equity)
 {
    if(!MathIsValidNumber(equity) || equity<=0) return true;
+   string ddKey="AUREON_STATIC_DD_HALT_"+IntegerToString(InpExpectedAccountLogin);
+   if(equity<=p.drawdownReference*(1.0-p.drawdownPct/100.0))
+   {
+      GlobalVariableSet(ddKey,1.0);
+      GlobalVariablesFlush();
+      return true;
+   }
+   if(GlobalVariableCheck(ddKey)) return true;
    string key="AUREON_DAILY_HALT_"+IntegerToString(InpExpectedAccountLogin);
    long day=(long)TimeGMT()/86400;
    if(equity<=p.dailyReference*(1.0-p.dailyPct/100.0))
@@ -169,7 +177,7 @@ void RefreshBridgeGateState()
    g_bridgeNewsBlocked=true; g_bridgeNewsFlatten=false; g_bridgeLeaseValid=false;
    if(g_safetyController==NULL || !g_safetyController.IsBoundDemo()) return;
    g_bridgeLeaseValid=ReadDemoGate(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,
-                g_bridgeAlgoEnabled,g_bridgeS1,g_bridgeS2,g_bridgeS3,g_bridgeNewsBlocked,g_bridgeNewsFlatten,"aureon_demo_pilot_gate_v264.txt");
+                g_bridgeAlgoEnabled,g_bridgeS1,g_bridgeS2,g_bridgeS3,g_bridgeNewsBlocked,g_bridgeNewsFlatten,"aureon_demo_forward_gate_v265.txt");
    if(!g_safetyController.CanExecuteOrder())
    {
       g_bridgeAlgoEnabled=false; g_bridgeS1=false; g_bridgeS2=false; g_bridgeS3=false;
@@ -180,7 +188,7 @@ void RefreshBridgeGateState()
 bool CanSubmitStrategy(int strategy)
 {
    RefreshBridgeGateState();
-   if(ValidationLocked() || PilotAttemptUsed() || g_executionUncertain || PilotOrderLatched() || !g_bridgeAlgoEnabled || g_bridgeNewsBlocked || !g_safetyController.CanExecuteOrder()) return false;
+   if(ValidationLocked() || g_executionUncertain || PilotOrderLatched() || !g_bridgeAlgoEnabled || g_bridgeNewsBlocked || !g_safetyController.CanExecuteOrder()) return false;
    if(!InpEnableNewsGuard || g_newsGuard==NULL || g_newsGuard.IsEntryBlocked(TimeTradeServer())) return false;
    MqlTick tick;
    if(!SymbolInfoTick(g_activeSymbol,tick) || tick.bid<=0 || tick.ask<=0) return false;
@@ -389,7 +397,6 @@ void PublishRadarSnapshot()
    bool correlationOk=!IsUSIndexBlockedByCorrelation(g_activeSymbol);
    string commonBlock="";
    if(ValidationLocked()) commonBlock="Demo pilot scope locked; observation only";
-   else if(PilotAttemptUsed()) commonBlock="Supervised pilot attempt consumed; review required";
    else if(g_executionUncertain || PilotOrderLatched()) commonBlock="Unconfirmed execution; reconcile broker history";
    else if(!localOk) commonBlock="Local demo arm or trade permission locked";
    else if(!g_bridgeLeaseValid) commonBlock="Bridge lease missing, stale or invalid";
@@ -399,13 +406,15 @@ void PublishRadarSnapshot()
    else if(!historyOk) commonBlock="Waiting for M5 / M15 history";
    else if(!dailyKnown) commonBlock="Waiting for EA daily baseline";
    else if(!dailyOk) commonBlock="Daily loss limit reached";
+   else if(PositionsTotal()!=0 || OrdersTotal()!=0) commonBlock="Account position slot occupied";
    else if(!openRiskOk) commonBlock="Maximum open risk reached";
    else if(!snap.sessionOk) commonBlock="Outside instrument session";
    else if(!correlationOk) commonBlock="US index correlation cap";
    CRadarTrace gates;
    gates.Reset(utcNow,commonBlock==""?"Observed common gates clear; EA rechecks before submission":commonBlock);
-   gates.Add("validation","Supervised demo scope",ValidationLocked()?"BLOCKED":"PASS",ValidationLocked()?"Observation only outside explicit gold demo pilot":"Scope permits one supervised gold demo submission");
-   gates.Add("pilot_attempt","One-attempt pilot",PilotAttemptUsed()?"BLOCKED":"PASS",PilotAttemptUsed()?"Attempt consumed; no further entries":"No prior attempt marker");
+   gates.Add("validation","Demo forward-test scope",ValidationLocked()?"BLOCKED":"PASS",ValidationLocked()?"Observation only outside approved demo scope":"Approved personal demo instrument");
+   gates.Add("account_slot","Account position slot",PositionsTotal()==0 && OrdersTotal()==0?"PASS":"BLOCKED",PositionsTotal()==0 && OrdersTotal()==0?"Flat account; one entry permitted at a time":"Waiting for the existing position or pending order");
+   gates.Add("execution_latch","Broker execution latch",g_executionUncertain || PilotOrderLatched()?"BLOCKED":"PASS",g_executionUncertain || PilotOrderLatched()?"Manual broker reconciliation required":"No unresolved submission");
    gates.Add("local","Local demo permission",localOk?"PASS":"BLOCKED",localOk?"Demo account armed with terminal permissions":"Local arm or terminal permission locked");
    gates.Add("lease","Bridge lease",g_bridgeLeaseValid?"PASS":"BLOCKED",g_bridgeLeaseValid?"Account-bound lease valid":"Missing, stale or invalid");
    gates.Add("news","News blackout",snap.newsOk?"PASS":"BLOCKED",snap.newsOk?"Bridge and native calendar clear":"Blackout, guard disabled or unavailable feed");
@@ -446,7 +455,7 @@ int OnInit()
       InpTargetRR<=0 || InpMaxOpenRiskPct<=0 || InpMaxOpenRiskPct>100 || InpMaxTradesPerDay<1 ||
       InpConsecutiveLoss<1 || InpMaxTickAgeSec<=0 || GetActiveRiskPct()<=0 || GetActiveRiskPct()>InpMaxOpenRiskPct ||
       GetActiveDailyLossPct()<=0 || GetActiveDailyLossPct()>100) return INIT_PARAMETERS_INCORRECT;
-   PrintFormat("Initializing Aureon v2.64 supervised demo pilot for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
+   PrintFormat("Initializing Aureon v2.65 continuous demo forward test for instrument: %s (chart=%s)", g_activeSymbol, _Symbol);
    double r=GetActiveRiskPct(), dl=GetActiveDailyLossPct(), dd=(InpAccountProfile==PROFILE_PROP_FIRM) ? InpMaxDrawdownPropPct : 100.0;
    g_marketData=new CMarketData(g_activeSymbol,PERIOD_M5);
    int maxSp=g_marketData.IsCryptoSymbol() ? InpMaxSpreadCryptoPts : InpMaxSpreadPoints;
@@ -544,7 +553,7 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
    { trace.Add("submission","Final entry gate","BLOCKED","Entry safety or validation lock"); blockedReason="Entry safety or validation lock"; return false; }
    CEntryLock lock;
    if(!lock.Acquire()) { trace.Stage("Account entry lock busy"); blockedReason="Account entry lock busy"; return false; }
-   // Initial pilot allows a single account-wide position, no pending/manual exposure.
+   // Forward test allows a single account-wide position, no pending/manual exposure.
    // Read persistent baseline and configured caps under the same terminal entry lock.
    DemoPilotRisk pilot;
    if(!ReadDemoPilotRisk(InpExpectedAccountLogin,InpExpectedAccountServer,InpExpectedProfileId,pilot) ||
@@ -603,15 +612,12 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
       hist.entriesToday>=lastPilot.maxEntries[strategy-1] ||
       g_marketData.GetSpreadPoints()>lastPilot.maxSpread[strategy-1] ||
       !SymbolInfoTick(g_activeSymbol,finalQuote) || finalQuote.bid!=tick.bid || finalQuote.ask!=tick.ask ||
-      PositionsTotal()!=0 || OrdersTotal()!=0 || PilotOrderLatched() || PilotAttemptUsed())
+      PositionsTotal()!=0 || OrdersTotal()!=0 || PilotOrderLatched())
    { trace.Stage("Final pilot risk or quote changed"); blockedReason="Final pilot risk or quote changed"; return false; }
-   // Consume the one-shot permit before any broker request, even a rejection.
-   if(!ClaimPilotAttempt())
-   { trace.Stage("Pilot attempt unavailable"); blockedReason="Pilot attempt unavailable"; return false; }
-   // Flush the uncertainty latch BEFORE any request can reach the broker.
-   if(GlobalVariableSet(PilotOrderLatchKey(),1.0)==0)
-   { trace.Stage("Cannot persist submission latch"); blockedReason="Cannot persist submission latch"; return false; }
-   GlobalVariablesFlush();
+   // Persist uncertainty before any broker request. Repeated entries are
+   // allowed only after the previous full protected fill is verified.
+   if(!PersistPilotSubmission())
+   { g_executionUncertain=true; trace.Stage("Cannot persist submission latch"); blockedReason="Cannot persist submission latch"; return false; }
    trace.Add("submission","Final entry gate","PASS","Safety checks passed before submission");
    string comment=tag;
    if(strategy==1) { g_fvgLastAttempt=formation; comment=tag+"@"+IntegerToString((long)formation); }
@@ -643,24 +649,23 @@ bool SubmitSignal(int strategy,int direction,double stop,CRiskManager *risk,CRad
                actualLoss>0 && actualLoss<=remaining && actualLoss<=loss;
          }
       }
-      if(!protectedFill || GlobalVariableSet(PilotOrderLatchKey(),0.0)==0) g_executionUncertain=true;
+      if(!protectedFill || !ClearVerifiedSubmission()) g_executionUncertain=true;
       GlobalVariablesFlush();
    }
    bool verified=ok && !g_executionUncertain;
    trace.Add("execution","Broker execution",verified?"PASS":"BLOCKED",verified?"Full fill and attached protection verified":"Fill or protection unconfirmed; reconcile broker history");
    trace.Stage(verified?"Broker entry and protection confirmed":"Execution or protection requires manual review");
    string strategyId=strategy==1?"STRAT_01_LIQUIDITY_CHOCH_FVG":strategy==2?"STRAT_02_BREAK_RETEST":"STRAT_03_BREAKER_BLOCK";
-   if(ok) CaptureJournalFill(strategy,direction,stop,tp,trace);
+   if(verified) CaptureJournalFill(strategy,direction,stop,tp,trace);
    if(g_executionUncertain) LogAutopsy(utcNow,strategyId,"pilot_execution_latched",g_marketData.GetSpreadPoints(),g_fvgBias);
-   LogAutopsy(utcNow,strategyId,ok?"entry_filled":"entry_not_confirmed",g_marketData.GetSpreadPoints(),g_fvgBias);
-   return ok;
+   LogAutopsy(utcNow,strategyId,verified?"entry_filled":"entry_not_confirmed",g_marketData.GetSpreadPoints(),g_fvgBias);
+   return verified;
 }
 
 
 string ShadowGateReason()
 {
-   if(ValidationLocked()) return "Supervised demo scope locked";
-   if(PilotAttemptUsed()) return "Supervised pilot attempt consumed";
+   if(ValidationLocked()) return "Demo forward-test scope locked";
    if(g_executionUncertain || PilotOrderLatched()) return "Uncertain broker execution";
    if(!g_safetyController.CanExecuteOrder()) return "Local demo permission locked";
    if(!g_bridgeLeaseValid) return "Bridge lease unavailable";

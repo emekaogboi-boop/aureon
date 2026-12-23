@@ -195,14 +195,14 @@ test("risk save rejects armed, foreign and unmigrated profiles",async()=>{
   }
 });
 
-test("only fresh matching bridge readiness permits the supervised demo master request", async () => {
+test("only fresh matching bridge readiness permits the continuous demo master request", async () => {
   const id = "local-validation-261";
   const pilot = {...profile,id,entry_release_enabled:true};
   const row = {profile_id:id,kind:"VERIFICATION",updated_at_utc:new Date().toISOString(),
-    payload:{verified:true,pilot_v264_ready:true,pilot_risk_status:"BASELINE_AND_LIMITS_READY",mt5_login:123,mt5_server:"Broker-Demo"}};
+    payload:{verified:true,forward_v265_ready:true,pilot_risk_status:"BASELINE_AND_LIMITS_READY",mt5_login:123,mt5_server:"Broker-Demo"}};
   const arm = () => commandPATCH(request("/api","PATCH",{profile_id:id,action:"master",enabled:true}));
   const commands = [{profile_id:id,algo_enabled:true}];
-  for(const verification of [[],[{...row,updated_at_utc:"2000-01-01"}],[{...row,payload:{...row.payload,pilot_v264_ready:false}}],
+  for(const verification of [[],[{...row,updated_at_utc:"2000-01-01"}],[{...row,payload:{...row.payload,forward_v265_ready:false}}],
                                [{...row,payload:{...row.payload,mt5_login:456}}]]) {
     const calls=mock({accounts:[pilot],aureon_profile_state:verification,aureon_account_commands:commands});
     assert.equal((await arm()).status,403);

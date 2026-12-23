@@ -70,7 +70,7 @@ def baseline_path(folder, account):
 
 
 def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, flat,
-                      allow_initialize=False):
+                      allow_initialize=False, rollover_managed=False):
     """Write baseline before lease. On any failure clear lease, retaining baseline.
 
     A gap >120s or a missed UTC boundary latches the baseline for operator review.
@@ -119,7 +119,7 @@ def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, 
                 atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
                 return "BASELINE_REVIEW_REQUIRED"
             if day != state["day"]:
-                if flat is not True:
+                if flat is not True and rollover_managed is not True:
                     state["blocked"] = "MIDNIGHT_EXPOSURE"
                     atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
                     return "BASELINE_REVIEW_REQUIRED"
@@ -137,10 +137,17 @@ def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, 
         if equity <= state["daily"] * (1 - daily / 100):
             state["daily_halt_day"] = day
             atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
-            return "DAILY_LOSS_HALT"
+            daily_halt = day
+        reference = state["initial"] if profile["dd_mode"] == "STATIC" else state["peak"]
+        dd_halt = state.get("drawdown_halt", False)
+        if type(dd_halt) is not bool:
+            raise ValueError("Invalid drawdown halt state")
+        if dd_halt or equity <= reference * (1 - drawdown / 100):
+            state["drawdown_halt"] = True
+            atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
+            return "MAX_DD_HALT"
         if daily_halt == day:
             return "DAILY_LOSS_HALT"
-        reference = state["initial"] if profile["dd_mode"] == "STATIC" else state["peak"]
         values = [RISK_VERSION, str(now_epoch), str(ids["login"]), ids["server"], ids["profile_id"], str(day)]
         values += [f"{v:.8f}" for v in (state["daily"], reference, daily, drawdown, *risks)]
         values += [str(v) for v in (*counts, *spreads)]
@@ -153,7 +160,7 @@ def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, 
 
 def daily_reference_for_report(folder, account, now_epoch, risk_status):
     """Expose only a verified, current durable reference, never a guessed midnight balance."""
-    if risk_status not in ("BASELINE_AND_LIMITS_READY", "DAILY_LOSS_HALT"):
+    if risk_status not in ("BASELINE_AND_LIMITS_READY", "DAILY_LOSS_HALT", "MAX_DD_HALT"):
         return None
     try:
         ids = identity(account)

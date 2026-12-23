@@ -74,11 +74,11 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
   const keys = Object.keys(symbols).filter(key => radarFresh(symbols[key], now));
   const key = keys.includes(selected) ? selected : keys[0] ?? "";
   const r = symbols[key];
-  const evidence = r && [2,3,4].includes(r.schema_version ?? 0) ? r.evidence : undefined;
-  const phase5 = r?.schema_version === 3 || r?.schema_version === 4;
+  const evidence = r && [2,3,4,5].includes(r.schema_version ?? 0) ? r.evidence : undefined;
+  const phase5 = [3,4,5].includes(r?.schema_version ?? 0);
   const pilot = r?.schema_version === 4;
   const state = result.profileId === profileId ? result.state : "SYNCING";
-  const status = pilot ? "Supervised demo pilot" : phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
+  const status = r?.schema_version === 5 ? "Continuous demo test" : pilot ? "Supervised demo pilot" : phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
   const current = evidence?.[activeStrategy];
   return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
     {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">

@@ -7,8 +7,8 @@ import { ErrorBanner, Panel, Tag, number, strategyName } from "@/src/components/
 const percent = (v: string) => v.trim() !== "" && Number.isFinite(Number(v)) &&
   Number(v) >= .001 && Number(v) <= 100 && Math.abs(Number(v)*1000-Math.round(Number(v)*1000)) < 1e-8;
 
-export default function RiskSettingsEditor({ account, controls, paused, synced, reportedReference, dailyHalted, onSaved }: {
-  account: AccountProfile; controls: StrategyControlRow[]; paused: boolean; synced: boolean; reportedReference?: number | null; dailyHalted: boolean; onSaved: () => void;
+export default function RiskSettingsEditor({ account, controls, paused, synced, reportedReference, dailyHalted, drawdownHalted, onSaved }: {
+  account: AccountProfile; controls: StrategyControlRow[]; paused: boolean; synced: boolean; reportedReference?: number | null; dailyHalted: boolean; drawdownHalted: boolean; onSaved: () => void;
 }) {
   const [accountRisk, setAccountRisk] = useState(String(account.risk_pct));
   const [accountDaily, setAccountDaily] = useState(String(account.daily_loss_pct));
@@ -43,7 +43,7 @@ export default function RiskSettingsEditor({ account, controls, paused, synced, 
     finally { setSaving(false); }
   }
   return <Panel title="Risk limits" description="Settings apply to this account only. Change while paused; no code edits needed."
-    actions={<Tag tone={dailyHalted?"bad":synced?"good":"neutral"}>{dailyHalted?"Daily loss halt":synced?"Bridge received":"Stored / not verified"}</Tag>}>
+    actions={<Tag tone={dailyHalted||drawdownHalted?"bad":synced?"good":"neutral"}>{drawdownHalted?"Drawdown halt":dailyHalted?"Daily loss halt":synced?"Bridge received":"Stored / not verified"}</Tag>}>
     <ErrorBanner message={error}/>
     {!ready && <p className="au-notice">Risk configuration migration or a matching configuration revision is required before editing.</p>}
     {!paused && <p className="au-notice">Pause execution before changing risk settings.</p>}

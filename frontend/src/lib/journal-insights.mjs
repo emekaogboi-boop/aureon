@@ -60,10 +60,35 @@ export function explainTrade(r) {
   result.push("Review hypothesis and facts are separate: a broker exit reason or passed checklist does not prove what caused the outcome.");
   return result;
 }
+const FORWARD_STRATEGIES = [
+  [FVG,"Liquidity + FVG","FVG_V3"],
+  ["STRAT_02_BREAK_RETEST","Break & retest","BREAK_RETEST_V2"],
+  ["STRAT_03_BREAKER_BLOCK","Breaker block","BREAKER_BLOCK_V2"]
+];
+export function compareForwardCohorts(rows) {
+  const closed=verifiedClosed(rows);
+  const groups=[];
+  for(const symbol of ["XAUUSDm","BTCUSDm","EURUSDm","USTECm"]) {
+    for(const [id,label,revision] of FORWARD_STRATEGIES) {
+      const selected=closed.filter(r=>r.symbol===symbol&&r.strategy_id===id&&r.revision===revision);
+      const stats=summarize(selected);
+      groups.push({name:symbol+" · "+label,...stats,eligible:stats.closed>=20&&stats.rCount===stats.closed});
+    }
+  }
+  return groups;
+}
 export function answerJournal(question,rows,complete) {
   const q=String(question??"").trim().toLowerCase();
   const summary=summarize(rows);
   if (!q) return {title:"Ask about your journal",lines:["Choose a suggested question or type your own."],groups:[]};
+  if (/compare|perform|best|worst/.test(q) && /strategies|strategy|pairs|instruments/.test(q) && !q.includes("fvg")) {
+    const groups=compareForwardCohorts(rows);
+    return {title:"Strategy × instrument performance",lines:[
+      complete?"Compare verified closed outcomes, net P&L after linked costs, and mean R.":"History is incomplete, stale or unavailable; visible data cannot establish relative performance.",
+      "All 12 approved combinations are listed. Zero trades means no verified closes, not a losing strategy. Only matching strategy revisions are included.",
+      "20 verified closes with original risk evidence is a minimum review threshold, not proof of robustness. One shared position slot, session restrictions and setup frequency affect sampling."
+    ],groups};
+  }
   if (q.includes("fvg") && /best|perform|compare|setup|session|gap/.test(q)) {
     const mode=/session|time of day/.test(q)?"session":/gap size|atr/.test(q)?"gap":"instrument";
     const groups=groupSetups(rows,mode);
