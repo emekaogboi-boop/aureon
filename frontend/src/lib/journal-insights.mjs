@@ -86,7 +86,7 @@ export function answerJournal(question,rows,complete) {
     return {title:"Strategy × instrument performance",lines:[
       complete?"Compare verified closed outcomes, net P&L after linked costs, and mean R.":"History is incomplete, stale or unavailable; visible data cannot establish relative performance.",
       "All 12 approved combinations are listed. Zero trades means no verified closes, not a losing strategy. Only matching strategy revisions are included.",
-      "20 verified closes with original risk evidence is a minimum review threshold, not proof of robustness. One shared position slot, session restrictions and setup frequency affect sampling."
+      "20 verified closes with original risk evidence is a minimum review threshold, not proof of robustness. Shared risk capacity, session restrictions and setup frequency affect sampling."
     ],groups};
   }
   if (q.includes("fvg") && /best|perform|compare|setup|session|gap/.test(q)) {

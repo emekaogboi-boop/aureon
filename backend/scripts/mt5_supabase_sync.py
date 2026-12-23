@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import os
 import shutil
 import tempfile
@@ -18,7 +19,7 @@ from backend.scripts.journal_reconcile import JournalSync
 JOURNAL_SYNC = JournalSync()
 from backend.scripts.shadow_sync import ShadowSync
 SHADOW_SYNC = ShadowSync()
-from backend.scripts.demo_pilot_risk import RISK_FILE, update_risk_lease, daily_reference_for_report
+from backend.scripts.demo_pilot_risk import RISK_FILE, update_risk_lease, daily_reference_for_report, HALT_FILE, write_portfolio_halt
 from backend.scripts.demo_gate import GATE_TTL_SECONDS, atomic_write, gate_line, master_enabled, strategy_flags, verify_demo_account
 
 try:
@@ -44,20 +45,21 @@ SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", _default_syms).split("
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
 PHASE5_VALIDATION_LOCK = True  # The legacy gate is never released.
-PILOT_GATE_FILE = "aureon_demo_forward_gate_v265.txt"
+PILOT_GATE_FILE = "aureon_demo_forward_gate_v266.txt"
+OLD_FORWARD_GATE_FILE = "aureon_demo_forward_gate_v265.txt"
 OLD_PILOT_GATE_FILE = "aureon_demo_pilot_gate_v264.txt"
 FORWARD_SYMBOLS = frozenset(("XAUUSDm", "BTCUSDm", "EURUSDm", "USTECm"))
 PILOT_PROFILE = "local-validation-261"
 
 def pilot_scope_enabled(account):
     profile = account.get("active_profile") or {}
-    return (os.getenv("AUREON_DEMO_FORWARD_V265") == "true"
+    return (os.getenv("AUREON_DEMO_FORWARD_V266") == "true"
             and account.get("verified") is True
             and PROFILE_ID == PILOT_PROFILE == account.get("profile_id") == profile.get("id")
             and profile.get("category") == "PERSONAL_DEMO"
             and profile.get("risk_basis") == "EQUITY" and profile.get("dd_mode") == "STATIC"
             and all(type(profile.get(key)) in (int, float) and 0 < profile[key] <= cap
-                    for key, cap in (("risk_pct",1),("daily_loss_pct",10),("max_dd_pct",5)))
+                    for key, cap in (("risk_pct",1),("daily_loss_pct",10),("max_dd_pct",10)))
             and set(SYMBOLS) == FORWARD_SYMBOLS and len(SYMBOLS) == len(FORWARD_SYMBOLS)
             and SYMBOL in FORWARD_SYMBOLS and MAGIC_NUMBER == 20261218)
 
@@ -114,6 +116,23 @@ def strategy_from_comment(comment: str) -> str:
     return "STRAT_01_LIQUIDITY_CHOCH_FVG"
 
 
+def safe_managed_portfolio(positions, orders):
+    """Hedge positions must have recognized identity and valid attached stops."""
+    if positions is None or orders is None or orders:
+        return False
+    try:
+        for p in positions:
+            if (p.symbol not in FORWARD_SYMBOLS or p.magic != MAGIC_NUMBER
+                or not re.fullmatch(r"(?:STRAT_01_FVG|STRAT_02_BR|STRAT_03_BB)(?:@[1-9][0-9]*)?", p.comment)
+                or p.type not in (mt5.POSITION_TYPE_BUY, mt5.POSITION_TYPE_SELL)
+                or not all(math.isfinite(v) and v > 0 for v in (p.sl,p.tp,p.price_current,p.price_open,p.volume))
+                or (p.sl >= p.price_current if p.type == mt5.POSITION_TYPE_BUY else p.sl <= p.price_current)):
+                return False
+        return True
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return False
+
+
 def compute_open_risk_pct(positions: list, equity: float) -> float | None:
     """Reported stop risk in account currency. Unknown risk is null, never guessed."""
     if not math.isfinite(equity) or equity <= 0:
@@ -121,9 +140,9 @@ def compute_open_risk_pct(positions: list, equity: float) -> float | None:
     risk = 0.0
     for p in positions:
         if int(p.magic) != MAGIC_NUMBER:
-            continue
+            return None
         try:
-            sl, entry, lots = float(p.sl), float(p.price_open), float(p.volume)
+            sl, entry, lots = float(p.sl), float(p.price_current), float(p.volume)
             if not all(math.isfinite(v) and v > 0 for v in (sl, entry, lots)):
                 return None
             if p.type == mt5.POSITION_TYPE_BUY:
@@ -208,7 +227,7 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
         "validation_lock": PHASE5_VALIDATION_LOCK,
         "stale_tick": bool(stale_tick),
         "open_risk_pct": open_risk_pct,
-        "max_open_risk_pct": 0.30 if "prop" in str(((acct_check or {}).get("active_profile") or {}).get("id", "")).lower() else 3.0,
+        "max_open_risk_pct": None if not pilot_scope_enabled(account) else 10.0,
         "news_entry_blocked": bool(news_state.get("entry_blocked", True)),
         "news_should_flatten": bool(news_state.get("should_flatten_open", False)),
         "news_reason": str(news_state.get("reason", "UNKNOWN")),
@@ -230,6 +249,7 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
                  gate_line(issued_epoch if issued_epoch is not None else int(time.time()),
                            account, False, flags, news_state))
     atomic_write(files_dir / OLD_PILOT_GATE_FILE, "")
+    atomic_write(files_dir / OLD_FORWARD_GATE_FILE, "")
     atomic_write(files_dir / PILOT_GATE_FILE, lease)
 
 
@@ -243,8 +263,8 @@ def fresh_radar_file(raw, now_utc):
     if not -2 <= age <= RADAR_MAX_AGE_SECONDS:
         return False
     version = raw.get("schema_version", 1)
-    return type(version) is int and (version == 1 or (version in (2, 3, 4, 5) and isinstance(raw.get("evidence"), dict)
-                                    and (version not in (4, 5) or isinstance(raw["evidence"].get("gates"), dict))))
+    return type(version) is int and (version == 1 or (version in (2, 3, 4, 5, 6) and isinstance(raw.get("evidence"), dict)
+                                    and (version not in (4, 5, 6) or isinstance(raw["evidence"].get("gates"), dict))))
 
 def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: dict) -> None:
     if files_dir is None:
@@ -327,6 +347,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     if profile is None:
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
         atomic_write(files_dir / OLD_PILOT_GATE_FILE, "")
+        atomic_write(files_dir / OLD_FORWARD_GATE_FILE, "")
+        atomic_write(files_dir / HALT_FILE, "")
         atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         raise RuntimeError("Profile ownership binding failed; telemetry and entries blocked.")
@@ -336,6 +358,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     if acct_check["verified"] is not True:
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
         atomic_write(files_dir / OLD_PILOT_GATE_FILE, "")
+        atomic_write(files_dir / OLD_FORWARD_GATE_FILE, "")
+        atomic_write(files_dir / HALT_FILE, "")
         atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         # Do not upload actual identity/broker balances from the mismatched account.
@@ -374,6 +398,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
             getattr(refreshed, "server", None) != account_server or getattr(refreshed, "trade_mode", None) != 0):
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
         atomic_write(files_dir / OLD_PILOT_GATE_FILE, "")
+        atomic_write(files_dir / OLD_FORWARD_GATE_FILE, "")
+        atomic_write(files_dir / HALT_FILE, "")
         atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         raise RuntimeError("MT5 account changed during sync.")
@@ -386,10 +412,8 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
         q = mt5.symbol_info_tick(symbol)
         return q is not None and q.bid > 0 and q.ask >= q.bid and 0 <= int(time.time()) - int(q.time) <= STALE_TICK_MAX_SEC
     stale_tick = not any(fresh_quote(symbol) for symbol in SYMBOLS)
-    # Midnight rollover is allowed only for the known single protected bot position.
-    managed = (risk_positions is not None and len(risk_positions) == 1 and orders is not None and not orders
-               and all(p.symbol in FORWARD_SYMBOLS and p.magic == MAGIC_NUMBER and
-                       0 < p.sl < float("inf") and 0 < p.tp < float("inf") for p in risk_positions))
+    # All recognized protected hedge positions share one account risk budget.
+    managed = safe_managed_portfolio(risk_positions, orders) and getattr(refreshed,"margin_mode",None) == 2
     risk_status = update_risk_lease(
         files_dir, profile, remote_controls, acct_check, float(refreshed.equity), int(time.time()),
         flat=risk_positions is not None and orders is not None and not risk_positions and not orders,
@@ -400,17 +424,18 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                           and len(remote_status) == 1 and remote_status[0].get("algo_enabled") is False),
     )
     algo_enabled = algo_enabled and risk_status == "BASELINE_AND_LIMITS_READY"
+    write_portfolio_halt(files_dir, acct_check, int(time.time()), risk_status)
     acct_check["pilot_risk_status"] = risk_status
-    acct_check["forward_v265_ready"] = (pilot_scope_enabled(acct_check)
+    acct_check["forward_v266_ready"] = (pilot_scope_enabled(acct_check)
         and not forward_execution_uncertain(files_dir, acct_check)
         and risk_status == "BASELINE_AND_LIMITS_READY"
-        and risk_positions is not None and not risk_positions and orders is not None and not orders
+        and managed
         and news_state.get("feed_healthy") is True
         and news_state.get("entry_blocked") is False
         and news_state.get("in_blackout") is False
         and not stale_tick
         and 0 <= int(time.time()) - issued_epoch <= GATE_TTL_SECONDS)
-    algo_enabled = algo_enabled and acct_check["forward_v265_ready"]
+    algo_enabled = algo_enabled and acct_check["forward_v266_ready"]
     acct_check["risk_config_revision"] = profile.get("risk_config_revision") if risk_status in ("BASELINE_AND_LIMITS_READY","DAILY_LOSS_HALT","MAX_DD_HALT") else None
     daily_reference = daily_reference_for_report(files_dir, acct_check, int(time.time()), risk_status)
     acct_check["daily_risk_reference"] = daily_reference
@@ -459,7 +484,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                      prefer="resolution=merge-duplicates,return=minimal")
     # The profile row is immutable; publish only account-scoped state.
     publish_profile_state("VERIFICATION", {k: acct_check[k] for k in (
-        "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason", "pilot_risk_status", "risk_config_revision", "daily_risk_reference", "forward_v265_ready")}, now_utc)
+        "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason", "pilot_risk_status", "risk_config_revision", "daily_risk_reference", "forward_v266_ready")}, now_utc)
     publish_profile_state("NEWS", news_state, now_utc)
     relay_setup_radar_files(files_dir, datetime.now(timezone.utc), acct_check)
     # Legacy trades are retained as an archive; never write fabricated R or partial closes.
@@ -561,6 +586,8 @@ def main() -> None:
                 if folder is not None:
                     atomic_write(folder / "aureon_demo_gate_v1.txt", "")
                     atomic_write(folder / OLD_PILOT_GATE_FILE, "")
+                    atomic_write(folder / OLD_FORWARD_GATE_FILE, "")
+                    atomic_write(folder / HALT_FILE, "")
                     atomic_write(folder / PILOT_GATE_FILE, "")
                     atomic_write(folder / RISK_FILE, "")
             except OSError:

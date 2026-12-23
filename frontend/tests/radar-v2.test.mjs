@@ -103,3 +103,14 @@ test("v5 requires slot and execution latch and permits exactly four demo symbols
   assert.equal(validRadar({...s,profile_id:"other"}),false);
   s.evidence.gates.criteria.pop();assert.equal(validRadar(s),false);
 });
+
+test("v6 permits concurrent portfolio radar and requires exposure plus execution latch",()=>{
+  const s=structuredClone(v3);
+  s.schema_version=6;s.profile_id="local-validation-261";
+  s.evidence.gates.criteria.find(c=>c.id==="validation").state="PASS";
+  s.evidence.gates.criteria.push(row("portfolio_exposure","PASS"),row("execution_latch","PASS"));
+  for(const symbol of ["XAUUSDm","BTCUSDm","EURUSDm","USTECm"]) assert.equal(validRadar({...s,symbol}),true);
+  assert.equal(validRadar({...s,symbol:"US30m"}),false);
+  s.evidence.gates.criteria.find(c=>c.id==="portfolio_exposure").id="account_slot";
+  assert.equal(validRadar(s),false);
+});

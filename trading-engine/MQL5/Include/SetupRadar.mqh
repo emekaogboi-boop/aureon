@@ -120,7 +120,7 @@ public:
          +"N/I = not implemented; N/C = not checked. Demo pilot gates apply.";
       Comment(hud);
 
-      string jHead="{\"schema_version\":5,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
+      string jHead="{\"schema_version\":6,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
          +",\"account_server\":"+RadarQuote(snap.accountServer)+",\"observed_epoch\":"+IntegerToString((long)snap.timestampUtc)
          +",\"symbol\":"+RadarQuote(snap.symbol)+",\"timestamp_utc\":"+RadarQuote(TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS))
          +",\"m15_bias\":"+RadarQuote(snap.m15Bias)+",\"h1_bias\":"+RadarQuote(snap.h1Bias)+",\"h4_bias\":"+RadarQuote(snap.h4Bias)+",";

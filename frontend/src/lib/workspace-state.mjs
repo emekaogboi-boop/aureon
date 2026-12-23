@@ -48,7 +48,7 @@ function validTrace(t, observed) {
 export function validRadar(r) {
   if (!legacyRadarShape(r)) return false;
   if (r.schema_version === undefined || r.schema_version === 1) return r.evidence === undefined;
-  if (![2,3,4,5].includes(r.schema_version) || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
+  if (![2,3,4,5,6].includes(r.schema_version) || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
   const e = r.evidence;
   if (!e || !bounded(e.fvg_observation, 160) || !validTrace(e.gates, r.observed_epoch) ||
       e.gates.evaluated_epoch !== r.observed_epoch ||
@@ -66,10 +66,10 @@ export function validRadar(r) {
     if (release.state === "PASS" && (r.profile_id !== "local-validation-261" || r.symbol !== "XAUUSDm")) return false;
     if (!e.gates.criteria.some(c => c.id === "pilot_attempt" && ["PASS","BLOCKED"].includes(c.state))) return false;
   }
-  if (r.schema_version === 5) {
+  if ([5,6].includes(r.schema_version)) {
     if (!["BLOCKED","PASS"].includes(release?.state)) return false;
     if (release.state === "PASS" && (r.profile_id !== "local-validation-261" || !["XAUUSDm","BTCUSDm","EURUSDm","USTECm"].includes(r.symbol))) return false;
-    if (!["account_slot","execution_latch"].every(id=>e.gates.criteria.some(c=>c.id===id&&["PASS","BLOCKED"].includes(c.state)))) return false;
+    if (![r.schema_version === 6 ? "portfolio_exposure" : "account_slot","execution_latch"].every(id=>e.gates.criteria.some(c=>c.id===id&&["PASS","BLOCKED"].includes(c.state)))) return false;
   }
   const criteria = Object.fromEntries(e.strat_01.decision.criteria.map(c => [c.id,c.state]));
   const ordered = ["fvg_history","bias","liquidity_sweep","choch","displacement","fvg","midpoint_retrace","m1_confirmation","zone_valid","entry_price"];

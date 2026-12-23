@@ -30,8 +30,8 @@ bool ReadStrategyHistory(string symbol,ulong magic,string tag,datetime utcNow,da
    long offset=(long)serverNow-(long)utcNow;
    datetime dayStartUtc=(datetime)(((long)utcNow/86400)*86400);
    datetime dayStart=(datetime)((long)dayStartUtc+offset);
-   // Include previous hour for cooldown and FVG duplicate protection across midnight.
-   if(!HistorySelect(dayStart-3600,serverNow)) return false;
+   // Include previous day for cooldown and setup duplicate protection across midnight.
+   if(!HistorySelect(dayStart-86400,serverNow)) return false;
    ulong orders[], closures[];
    long closureTime[];
    datetime latestFill=0, lastFormation=0;
@@ -53,7 +53,7 @@ bool ReadStrategyHistory(string symbol,ulong magic,string tag,datetime utcNow,da
       {
          datetime fillUtc=(datetime)(time-offset);
          if(fillUtc>latestFill) latestFill=fillUtc;
-         if(tag=="STRAT_01_FVG" && StringFind(comment,tag+"@")==0)
+         if(StringFind(comment,tag+"@")==0)
          {
             datetime formation=(datetime)StringToInteger(StringSubstr(comment,StringLen(tag)+1));
             if(formation>lastFormation) lastFormation=formation;

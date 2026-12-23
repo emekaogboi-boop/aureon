@@ -26,5 +26,22 @@ void OnStart()
       PilotStrategyIndex("STRAT_01_FVG@1760000000")==0 &&
       PilotStrategyIndex("STRAT_02_BR")==1 &&
       PilotStrategyIndex("STRAT_03_BB")==2 && PilotStrategyIndex("manual")==-1;
+   p.drawdownPct=10;
+   p.strategyDailyPct[0]=10; p.strategyDailyPct[1]=10; p.strategyDailyPct[2]=10;
+   double zeroLoss[3]={0,0,0}, reserves[3]={30,40,20};
+   ok=ok && MathAbs(PilotPortfolioBudget(p,1000,1,zeroLoss,90,reserves)-10)<1e-8 &&
+      PilotPortfolioBudget(p,1000,2,zeroLoss,100,reserves)==0 &&
+      MathAbs(PilotPortfolioBudget(p,950,3,zeroLoss,45,reserves)-5)<1e-8 &&
+      PilotPortfolioBudget(p,900,1,zeroLoss,0,reserves)==0;
+   p.dailyReference=100; p.drawdownReference=100;
+   double noReserves[3]={0,0,0};
+   ok=ok && MathAbs(PilotRemainingLoss(p,100)-10)<1e-8 &&
+      MathAbs(PilotPortfolioBudget(p,100,1,zeroLoss,0,noReserves)-1)<1e-8 &&
+      MathAbs(PilotPortfolioBudget(p,100,2,zeroLoss,9.5,noReserves)-0.5)<1e-8 &&
+      PilotRemainingLoss(p,90)<1e-8 &&
+      PilotPortfolioBudget(p,100,3,zeroLoss,10,noReserves)==0 &&
+      PilotStrategyIndex("STRAT_02_BR@1760000000")==1 &&
+      PilotStrategyIndex("STRAT_03_BB@1760000000")==2 &&
+      PilotStrategyIndex("STRAT_02_BR@bad")==-1;
    Print(ok?"VerifyRiskBudget PASS (arithmetic only; no broker orders)":"VerifyRiskBudget FAIL");
 }

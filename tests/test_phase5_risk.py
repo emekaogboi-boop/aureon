@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class RiskTests(unittest.TestCase):
     def test_reported_risk_broker_account_currency_no_fallback(self):
-        pos=SimpleNamespace(magic=bridge.MAGIC_NUMBER,type=0,symbol="EURUSDm",sl=1.1,price_open=1.11,volume=.1)
+        pos=SimpleNamespace(magic=bridge.MAGIC_NUMBER,type=0,symbol="EURUSDm",sl=1.1,price_open=1.11,price_current=1.11,volume=.1)
         fake=SimpleNamespace(POSITION_TYPE_BUY=0,POSITION_TYPE_SELL=1,ORDER_TYPE_BUY=0,ORDER_TYPE_SELL=1,order_calc_profit=lambda *a:-15)
         with patch.object(bridge,"mt5",fake):
             self.assertEqual(bridge.compute_open_risk_pct([pos],1000),1.5)

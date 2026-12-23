@@ -119,3 +119,19 @@ class PilotTests(unittest.TestCase):
         self.update(1000,start,allow_initialize=True)
         self.assertEqual(self.update(990,start+20,flat=False,rollover_managed=True),"BASELINE_AND_LIMITS_READY")
         self.assertEqual(list(map(float,self.lease().split("|")[6:8])),[1000,1000])
+
+    def test_static_10_percent_on_100_account(self):
+        profile={**PROFILE,"dd_mode":"STATIC","max_dd_pct":10}
+        self.assertEqual(self.update(100,START,allow_initialize=True,profile=profile),"BASELINE_AND_LIMITS_READY")
+        self.assertEqual(self.update(90.01,START+10,flat=False,profile=profile),"BASELINE_AND_LIMITS_READY")
+        self.assertEqual(self.update(90,START+20,flat=False,profile=profile),"MAX_DD_HALT")
+        self.assertEqual(self.update(100,START+30,profile=profile),"MAX_DD_HALT")
+
+    def test_daily_halt_requires_flat_before_next_day_release(self):
+        profile={**PROFILE,"dd_mode":"STATIC","max_dd_pct":50}
+        start=86400*20001-30
+        self.update(100,start,allow_initialize=True,profile=profile)
+        self.assertEqual(self.update(90,start+10,flat=False,profile=profile),"DAILY_LOSS_HALT")
+        self.assertEqual(self.update(95,start+40,flat=False,rollover_managed=True,profile=profile),"DAILY_LOSS_HALT")
+        self.assertEqual(self.update(95,start+50,flat=True,profile=profile),"BASELINE_AND_LIMITS_READY")
+        self.assertEqual(self.update(95,start+60,flat=False,profile=profile),"BASELINE_AND_LIMITS_READY")

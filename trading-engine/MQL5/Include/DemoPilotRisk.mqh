@@ -66,14 +66,63 @@ double PilotRemainingLoss(DemoPilotRisk &p,double equity)
    return MathMax(0.0,MathMin(equity-p.dailyReference*(1.0-p.dailyPct/100.0),
                              equity-p.drawdownReference*(1.0-p.drawdownPct/100.0)));
 }
-// All symbols share these budgets. Only evaluate at flat account, using live
-// broker history under the same terminal entry lock, not a cached chart counter.
+// Exact strategy identity, including a persisted formation tag for every new entry.
 int PilotStrategyIndex(string comment)
 {
-   if(comment=="STRAT_01_FVG" || StringFind(comment,"STRAT_01_FVG@")==0) return 0;
-   if(comment=="STRAT_02_BR") return 1;
-   if(comment=="STRAT_03_BB") return 2;
+   string tags[]={"STRAT_01_FVG","STRAT_02_BR","STRAT_03_BB"};
+   for(int i=0;i<3;i++)
+   {
+      if(comment==tags[i]) return i;
+      if(StringFind(comment,tags[i]+"@")==0)
+      {
+         string stamp=StringSubstr(comment,StringLen(tags[i])+1);
+         if(IsGateDecimal(stamp) && StringToInteger(stamp)>0) return i;
+      }
+   }
    return -1;
+}
+
+bool PilotSymbolApproved(string sym)
+{
+   return sym=="XAUUSDm" || sym=="BTCUSDm" || sym=="EURUSDm" || sym=="USTECm";
+}
+
+// Account equity includes floating P/L: reserve the additional loss from
+// current mark to stop, not just entry to stop. No unknown/manual exposures.
+bool PilotPortfolioExposure(ulong magic,double &total,double &reserved[])
+{
+   total=0; ArrayResize(reserved,3); ArrayInitialize(reserved,0.0);
+   int count=PositionsTotal();
+   if(OrdersTotal()!=0) return false;
+   for(int i=0;i<count;i++)
+   {
+      if(PositionGetTicket(i)==0) return false;
+      string sym=PositionGetString(POSITION_SYMBOL);
+      int index=PilotStrategyIndex(PositionGetString(POSITION_COMMENT));
+      long side=PositionGetInteger(POSITION_TYPE);
+      if(!PilotSymbolApproved(sym) || (ulong)PositionGetInteger(POSITION_MAGIC)!=magic || index<0 ||
+         (side!=POSITION_TYPE_BUY && side!=POSITION_TYPE_SELL)) return false;
+      double mark=PositionGetDouble(POSITION_PRICE_CURRENT), entry=PositionGetDouble(POSITION_PRICE_OPEN),
+         sl=PositionGetDouble(POSITION_SL), tp=PositionGetDouble(POSITION_TP), lots=PositionGetDouble(POSITION_VOLUME);
+      if(!MathIsValidNumber(mark) || !MathIsValidNumber(entry) || !MathIsValidNumber(sl) ||
+         !MathIsValidNumber(tp) || !MathIsValidNumber(lots) || mark<=0 || entry<=0 || sl<=0 || tp<=0 || lots<=0 ||
+         (side==POSITION_TYPE_BUY?sl>=mark:sl<=mark)) return false;
+      ENUM_ORDER_TYPE type=side==POSITION_TYPE_BUY?ORDER_TYPE_BUY:ORDER_TYPE_SELL;
+      double atMark=0, atEntry=0;
+      if(!OrderCalcProfit(type,sym,lots,mark,sl,atMark) || !OrderCalcProfit(type,sym,lots,entry,sl,atEntry) ||
+         !MathIsValidNumber(atMark) || !MathIsValidNumber(atEntry)) return false;
+      total+=MathMax(0.0,-atMark);
+      reserved[index]+=MathMax(MathMax(0.0,-atMark),-atEntry);
+   }
+   return MathIsValidNumber(total) && PositionsTotal()==count && OrdersTotal()==0;
+}
+
+bool PilotSetupOpen(ulong magic,string symbol,string comment)
+{
+   for(int i=0;i<PositionsTotal();i++)
+      if(PositionGetTicket(i)>0 && PositionGetString(POSITION_SYMBOL)==symbol &&
+         (ulong)PositionGetInteger(POSITION_MAGIC)==magic && PositionGetString(POSITION_COMMENT)==comment) return true;
+   return false;
 }
 
 bool PilotLossToday(ulong magic,datetime utcNow,datetime serverNow,double &losses[])
@@ -81,7 +130,7 @@ bool PilotLossToday(ulong magic,datetime utcNow,datetime serverNow,double &losse
    ArrayResize(losses,3);
    ArrayInitialize(losses,0.0);
    long offset=(long)serverNow-(long)utcNow;
-   if(utcNow<=0 || serverNow<=0 || MathAbs(offset)>15*3600 || PositionsTotal()!=0 || OrdersTotal()!=0) return false;
+   if(utcNow<=0 || serverNow<=0 || MathAbs(offset)>15*3600 || OrdersTotal()!=0) return false;
    datetime start=(datetime)(((long)utcNow/86400)*86400+offset);
    if(!HistorySelect(start,serverNow)) return false;
    ulong positions[];
@@ -135,12 +184,23 @@ bool PilotLossToday(ulong magic,datetime utcNow,datetime serverNow,double &losse
          else if(entry==DEAL_ENTRY_OUT || entry==DEAL_ENTRY_OUT_BY) volumeOut+=volume;
          else return false;
       }
-      if(strategy<0 || volumeIn<=0 || MathAbs(volumeIn-volumeOut)>1e-7 || !MathIsValidNumber(pnl)) return false;
+      double liveVolume=0;
+      for(int k=0;k<PositionsTotal();k++)
+      {
+         if(PositionGetTicket(k)==0) return false;
+         if((ulong)PositionGetInteger(POSITION_IDENTIFIER)==positions[i])
+         {
+            if((ulong)PositionGetInteger(POSITION_MAGIC)!=magic ||
+               PilotStrategyIndex(PositionGetString(POSITION_COMMENT))!=strategy) return false;
+            liveVolume+=PositionGetDouble(POSITION_VOLUME);
+         }
+      }
+      if(strategy<0 || volumeIn<=0 || MathAbs(volumeIn-volumeOut-liveVolume)>1e-7 || !MathIsValidNumber(pnl)) return false;
       // Gross losing-position cash P/L; winning positions do not refill a strategy's daily allocation.
       losses[strategy]+=MathMax(0.0,-pnl);
       if(!MathIsValidNumber(losses[strategy])) return false;
    }
-   return PositionsTotal()==0 && OrdersTotal()==0;
+   return OrdersTotal()==0;
 }
 
 double PilotStrategyRemaining(DemoPilotRisk &p,int strategy,const double &losses[])
@@ -148,5 +208,28 @@ double PilotStrategyRemaining(DemoPilotRisk &p,int strategy,const double &losses
    int i=strategy-1;
    if(i<0 || i>=3 || ArraySize(losses)!=3 || !MathIsValidNumber(losses[i])) return 0.0;
    return MathMax(0.0,p.dailyReference*p.strategyDailyPct[i]/100.0-losses[i]);
+}
+// Per-trade risk is a ceiling; existing positions reserve shared capacity.
+double PilotPortfolioBudget(DemoPilotRisk &p,double equity,int strategy,const double &losses[],double openRisk,const double &reserved[])
+{
+   int i=strategy-1;
+   if(i<0 || i>=3 || ArraySize(reserved)!=3 || !MathIsValidNumber(openRisk) || openRisk<0 ||
+      !MathIsValidNumber(reserved[i]) || reserved[i]<0 || !MathIsValidNumber(equity) || equity<=0) return 0;
+   return MathMax(0.0,MathMin(equity*MathMin(1.0,p.riskPct[i])/100.0,
+      MathMin(PilotRemainingLoss(p,equity)-openRisk,PilotStrategyRemaining(p,strategy,losses)-reserved[i])));
+}
+
+string ReadPilotHalt(long login,string server,string profile)
+{
+   int h=FileOpen("aureon_demo_halt_v266.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) return "";
+   if(FileSize(h)>1000) { FileClose(h); return ""; }
+   string raw=FileReadString(h); bool extra=!FileIsEnding(h); FileClose(h);
+   string f[]; long now=(long)TimeGMT();
+   if(extra || StringSplit(raw,StringGetCharacter("|",0),f)!=7 || f[0]!="AUREON_HALT_V266" ||
+      !IsGateDecimal(f[1]) || !IsGateDecimal(f[2]) || !IsGateDecimal(f[5]) ||
+      now-StringToInteger(f[1])<0 || now-StringToInteger(f[1])>30 || StringToInteger(f[2])!=login ||
+      f[3]!=server || f[4]!=profile || StringToInteger(f[5])!=now/86400) return "";
+   return f[6]=="MAX_DD_HALT" || f[6]=="DAILY_LOSS_HALT"?f[6]:"";
 }
 #endif

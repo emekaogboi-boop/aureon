@@ -11,6 +11,7 @@ from pathlib import Path
 
 from backend.scripts.demo_gate import STRATEGIES, atomic_write, positive_login, safe_field
 
+HALT_FILE = "aureon_demo_halt_v266.txt"
 RISK_FILE = "aureon_demo_risk_v263_config.txt"
 RISK_VERSION = "AUREON_RISK_V263_CONFIG"
 MAX_OBSERVATION_GAP = 120
@@ -134,6 +135,11 @@ def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, 
         daily_halt = state.get("daily_halt_day")
         if daily_halt is not None and type(daily_halt) is not int:
             raise ValueError("Invalid daily halt state")
+        # A prior daily halt may release only after the account is flat on a later UTC day.
+        if daily_halt is not None and daily_halt < day and flat is True:
+            state.pop("daily_halt_day", None)
+            daily_halt = None
+            atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
         if equity <= state["daily"] * (1 - daily / 100):
             state["daily_halt_day"] = day
             atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
@@ -146,7 +152,7 @@ def update_risk_lease(folder, profile, controls, account, equity, now_epoch, *, 
             state["drawdown_halt"] = True
             atomic_write(path, json.dumps(state, ensure_ascii=True, allow_nan=False))
             return "MAX_DD_HALT"
-        if daily_halt == day:
+        if daily_halt == day or (daily_halt is not None and daily_halt < day and flat is not True):
             return "DAILY_LOSS_HALT"
         values = [RISK_VERSION, str(now_epoch), str(ids["login"]), ids["server"], ids["profile_id"], str(day)]
         values += [f"{v:.8f}" for v in (state["daily"], reference, daily, drawdown, *risks)]
@@ -175,3 +181,17 @@ def daily_reference_for_report(folder, account, now_epoch, risk_status):
         return _number(state["daily"])
     except (ValueError, TypeError, KeyError, OSError, AttributeError, OverflowError):
         return None
+
+
+def write_portfolio_halt(folder, account, now_epoch, status):
+    """Fresh identity-bound close-only status, never an entry authorization."""
+    line = ""
+    if status in ("DAILY_LOSS_HALT", "MAX_DD_HALT"):
+        try:
+            ids = identity(account)
+            if ids["profile_id"] == "local-validation-261" and type(now_epoch) is int and now_epoch > 0:
+                line = "|".join(("AUREON_HALT_V266", str(now_epoch), str(ids["login"]),
+                                 ids["server"], ids["profile_id"], str(now_epoch//86400),status))
+        except (ValueError, TypeError, KeyError):
+            pass
+    atomic_write(Path(folder)/HALT_FILE,line)

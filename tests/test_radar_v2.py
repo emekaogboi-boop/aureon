@@ -56,7 +56,7 @@ class RadarTests(unittest.TestCase):
         self.assertIn("if(!ch || !disp || impulse==0) continue",text)
         self.assertIn("f.touchTime=m1[i].time+60; continue",text)
         self.assertIn("MathAbs(price-f.midpoint)<=f.tolerance",text)
-        self.assertIn("version in (2, 3, 4, 5)", (ROOT/"backend/scripts/mt5_supabase_sync.py").read_text())
+        self.assertIn("version in (2, 3, 4, 5, 6)", (ROOT/"backend/scripts/mt5_supabase_sync.py").read_text())
 
 if __name__ == "__main__":
     unittest.main()

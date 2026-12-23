@@ -74,11 +74,11 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
   const keys = Object.keys(symbols).filter(key => radarFresh(symbols[key], now));
   const key = keys.includes(selected) ? selected : keys[0] ?? "";
   const r = symbols[key];
-  const evidence = r && [2,3,4,5].includes(r.schema_version ?? 0) ? r.evidence : undefined;
-  const phase5 = [3,4,5].includes(r?.schema_version ?? 0);
+  const evidence = r && [2,3,4,5,6].includes(r.schema_version ?? 0) ? r.evidence : undefined;
+  const phase5 = [3,4,5,6].includes(r?.schema_version ?? 0);
   const pilot = r?.schema_version === 4;
   const state = result.profileId === profileId ? result.state : "SYNCING";
-  const status = r?.schema_version === 5 ? "Continuous demo test" : pilot ? "Supervised demo pilot" : phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
+  const status = r?.schema_version === 6 ? "Concurrent demo test" : r?.schema_version === 5 ? "Continuous demo test" : pilot ? "Supervised demo pilot" : phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
   const current = evidence?.[activeStrategy];
   return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
     {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">
@@ -86,7 +86,7 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
       {!evidence ? <div className="au-info-box"><strong>Legacy MT5 radar</strong><p className="au-muted au-small">This EA version does not report the decision checklist. Update the demo EA to see actual waiting conditions.</p>
         <p className="au-small">M15: {r.m15_bias} · H1: {r.h1_bias} · H4: {r.h4_bias}</p></div> : <>
         <div className="au-radar-banner"><ShieldAlert size={20} /><div><span className="au-small au-muted">Current common gates</span><strong>{evidence.gates.stage}</strong></div></div>
-        <details className="au-radar-gates" open><summary>Execution gate checklist</summary><div className="au-grid-2">
+        <details className="au-radar-gates"><summary>Execution gate checklist</summary><div className="au-grid-2">
           {evidence.gates.criteria.map(item => <Criterion key={item.id} item={item} />)}</div></details>
         <div className="au-radar-strategy-tabs" aria-label="Radar strategies">{strategyIds.map((id, i) => <button type="button" key={id} className="au-radar-strategy-tab" aria-pressed={activeStrategy === id} onClick={() => setActiveStrategy(id)}><strong>{names[i]}</strong><span>{evidence[id].availability}</span></button>)}</div>
         {current && <section className="au-strategy">

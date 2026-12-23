@@ -132,7 +132,7 @@ async function pilotValidationLocked(ctx, profile) {
       profile.entry_release_enabled !== true) return PHASE5_VALIDATION_LOCK;
   const verification = await state(ctx, profile, "VERIFICATION");
   const v = verification?.payload;
-  return !(v?.verified === true && v.forward_v265_ready === true &&
+  return !(v?.verified === true && v.forward_v266_ready === true &&
     v.pilot_risk_status === "BASELINE_AND_LIMITS_READY" &&
     String(v.mt5_login) === String(profile.mt5_login) && v.mt5_server === profile.mt5_server);
 }
