@@ -127,6 +127,16 @@ async function state(ctx, profile, kind) {
   return rows[0];
 }
 
+async function pilotValidationLocked(ctx, profile) {
+  if (profile.id !== "local-validation-261" || profile.category !== "PERSONAL_DEMO" ||
+      profile.entry_release_enabled !== true) return PHASE5_VALIDATION_LOCK;
+  const verification = await state(ctx, profile, "VERIFICATION");
+  const v = verification?.payload;
+  return !(v?.verified === true && v.pilot_v264_ready === true &&
+    v.pilot_risk_status === "BASELINE_AND_LIMITS_READY" &&
+    String(v.mt5_login) === String(profile.mt5_login) && v.mt5_server === profile.mt5_server);
+}
+
 export function sessionGET(req) {
   return handle(async () => {
     const ctx = await session(req);
@@ -212,10 +222,11 @@ export function telemetryGET(req) {
       }
     }
     const requested = commands[0].algo_enabled === true;
+    const validationLock = await pilotValidationLocked(ctx, profile);
     return json({ account: profile, status: status ? {
-      ...status, algo_enabled: !PHASE5_VALIDATION_LOCK && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
-        PHASE5_VALIDATION_LOCK || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
-    } : null, controls, trades, trades_source, source: "supabase", validation_lock: PHASE5_VALIDATION_LOCK, master_requested: requested });
+      ...status, algo_enabled: !validationLock && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
+        validationLock || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
+    } : null, controls, trades, trades_source, source: "supabase", validation_lock: validationLock, master_requested: requested });
   });
 }
 export function commandPATCH(req) {
@@ -249,7 +260,7 @@ export function commandPATCH(req) {
     if (typeof input.enabled !== "boolean") throw new ApiError(400, "Explicit boolean required");
     let rows;
     if (input.action === "master") {
-      if (input.enabled && (PHASE5_VALIDATION_LOCK || profile.category !== "PERSONAL_DEMO" || profile.entry_release_enabled !== true))
+      if (input.enabled && await pilotValidationLocked(ctx, profile))
         throw new ApiError(403, "Demo release locked");
       rows = await scoped(ctx, profile, "aureon_account_commands", { select: "profile_id,algo_enabled" },
         { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ algo_enabled: input.enabled }) });

@@ -29,7 +29,7 @@ function mock(overrides = {}) {
     const table = u.pathname.split("/").at(-1);
     if (table === "aureon_accounts") return reply(overrides.accounts ?? [profile]);
     if (table === "aureon_save_risk_config") return reply(overrides[table] ?? {profile_id:"demo-a",revision:1});
-    assert.equal(u.searchParams.get("profile_id"), "eq.demo-a");
+    assert.equal(u.searchParams.get("profile_id"), "eq." + (overrides.accounts?.[0]?.id ?? "demo-a"));
     if (typeof overrides[table] === "function") return overrides[table](u, options);
     return reply(overrides[table] ?? (table === "aureon_account_commands" ? [{ profile_id: "demo-a", algo_enabled: false }] : []));
   };
@@ -192,5 +192,27 @@ test("risk save rejects armed, foreign and unmigrated profiles",async()=>{
     const calls=mock(overrides);
     assert.equal((await commandPATCH(request("/api","PATCH",input))).status,status);
     assert.equal(calls.filter(c=>c.u.pathname.includes("/rpc/")).length,0);
+  }
+});
+
+test("only fresh matching bridge readiness permits the supervised demo master request", async () => {
+  const id = "local-validation-261";
+  const pilot = {...profile,id,entry_release_enabled:true};
+  const row = {profile_id:id,kind:"VERIFICATION",updated_at_utc:new Date().toISOString(),
+    payload:{verified:true,pilot_v264_ready:true,pilot_risk_status:"BASELINE_AND_LIMITS_READY",mt5_login:123,mt5_server:"Broker-Demo"}};
+  const arm = () => commandPATCH(request("/api","PATCH",{profile_id:id,action:"master",enabled:true}));
+  const commands = [{profile_id:id,algo_enabled:true}];
+  for(const verification of [[],[{...row,updated_at_utc:"2000-01-01"}],[{...row,payload:{...row.payload,pilot_v264_ready:false}}],
+                               [{...row,payload:{...row.payload,mt5_login:456}}]]) {
+    const calls=mock({accounts:[pilot],aureon_profile_state:verification,aureon_account_commands:commands});
+    assert.equal((await arm()).status,403);
+    assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
+  }
+  mock({accounts:[pilot],aureon_profile_state:[row],aureon_account_commands:commands});
+  assert.equal((await arm()).status,200);
+  for (const a of [{...pilot,entry_release_enabled:false},{...pilot,category:"PERSONAL_LIVE"},{...pilot,category:"PROP_EVALUATION"}]) {
+    const calls=mock({accounts:[a],aureon_profile_state:[row],aureon_account_commands:commands});
+    assert.equal((await arm()).status,403);
+    assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
   }
 });

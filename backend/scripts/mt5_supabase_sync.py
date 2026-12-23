@@ -43,7 +43,34 @@ _default_syms = "XAUUSD,BTCUSD,EURUSD,US100" if os.getenv("AUREON_PROFILE_ID") =
 SYMBOLS = [s.strip() for s in os.getenv("AUREON_SYMBOLS", _default_syms).split(",") if s.strip()]
 SYMBOL = SYMBOLS[0]
 MAGIC_NUMBER = int(os.getenv("AUREON_MAGIC_NUMBER", "20261218"))
-PHASE5_VALIDATION_LOCK = True  # Source-level lock; env/UI cannot release this build.
+PHASE5_VALIDATION_LOCK = True  # The legacy gate is never released.
+PILOT_GATE_FILE = "aureon_demo_pilot_gate_v264.txt"
+PILOT_PROFILE = "local-validation-261"
+
+def pilot_window_open():
+    try:
+        remaining = int(os.getenv("AUREON_DEMO_PILOT_UNTIL_EPOCH", "0")) - int(time.time())
+        # Do not issue a fresh lease if it could outlive the supervised window.
+        return GATE_TTL_SECONDS <= remaining <= 1800
+    except (TypeError, ValueError):
+        return False
+
+def pilot_scope_enabled(account):
+    profile = account.get("active_profile") or {}
+    return (os.getenv("AUREON_DEMO_PILOT_V264") == "true"
+            and pilot_window_open()
+            and account.get("verified") is True
+            and PROFILE_ID == PILOT_PROFILE == account.get("profile_id") == profile.get("id")
+            and profile.get("category") == "PERSONAL_DEMO"
+            and profile.get("risk_basis") == "EQUITY" and profile.get("dd_mode") == "STATIC"
+            and all(type(profile.get(key)) in (int, float) and 0 < profile[key] <= cap
+                    for key, cap in (("risk_pct",1),("daily_loss_pct",10),("max_dd_pct",5)))
+            and SYMBOL == "XAUUSDm" and MAGIC_NUMBER == 20261218)
+
+def pilot_attempt_consumed(files_dir, account):
+    login = account.get("mt5_login")
+    return type(login) is not int or login <= 0 or (files_dir / f"aureon_pilot_attempt_v264_{login}.txt").exists()
+
 POLL_INTERVAL_SEC = int(os.getenv("AUREON_SYNC_INTERVAL_SEC", "10"))
 STALE_TICK_MAX_SEC = int(os.getenv("AUREON_STALE_TICK_SEC", "30"))
 PROFILE_ID = os.getenv("AUREON_PROFILE_ID", "").strip()
@@ -173,7 +200,10 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
                           eod_equity: float = 0.0, issued_epoch: int | None = None) -> None:
     flags = strategy_flags(controls)
     account = acct_check or {}
-    enabled = not PHASE5_VALIDATION_LOCK and algo_enabled is True and not stale_tick and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true"
+    enabled = (pilot_scope_enabled(account) and not pilot_attempt_consumed(files_dir, account)
+               and (account.get("active_profile") or {}).get("entry_release_enabled") is True
+               and algo_enabled is True and not stale_tick
+               and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true")
     lease = gate_line(issued_epoch if issued_epoch is not None else int(time.time()),
                       account, enabled, flags, news_state)
     # Legacy files are telemetry only; never arm an old EA through this bridge.
@@ -202,7 +232,10 @@ def write_gate_state_file(files_dir: Path, algo_enabled: bool, controls: list[di
     }
     for fname, doc in [("aureon_gate_state.json", gate_doc), ("aureon_news_state.json", news_state)]:
         atomic_write(files_dir / fname, json.dumps(doc, separators=(",", ":"), ensure_ascii=True))
-    atomic_write(files_dir / "aureon_demo_gate_v1.txt", lease)
+    atomic_write(files_dir / "aureon_demo_gate_v1.txt",
+                 gate_line(issued_epoch if issued_epoch is not None else int(time.time()),
+                           account, False, flags, news_state))
+    atomic_write(files_dir / PILOT_GATE_FILE, lease)
 
 
 RADAR_MAX_AGE_SECONDS = 35
@@ -215,7 +248,8 @@ def fresh_radar_file(raw, now_utc):
     if not -2 <= age <= RADAR_MAX_AGE_SECONDS:
         return False
     version = raw.get("schema_version", 1)
-    return type(version) is int and (version == 1 or (version in (2, 3) and isinstance(raw.get("evidence"), dict)))
+    return type(version) is int and (version == 1 or (version in (2, 3, 4) and isinstance(raw.get("evidence"), dict)
+                                    and (version != 4 or isinstance(raw["evidence"].get("gates"), dict))))
 
 def relay_setup_radar_files(files_dir: Path | None, now_utc: datetime, account: dict) -> None:
     if files_dir is None:
@@ -297,6 +331,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     profile = scoped_profile(supabase_request("GET", f"aureon_accounts?id=eq.{PROFILE_ID}&select=*"), PROFILE_ID, owner_id)
     if profile is None:
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         raise RuntimeError("Profile ownership binding failed; telemetry and entries blocked.")
     remote_status = scoped_controls(supabase_request("GET", f"aureon_account_commands?{profile_filter}&select=profile_id,algo_enabled"), PROFILE_ID)
@@ -304,13 +339,14 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     acct_check = remote_profile_verification(profile, account_login, account_server, getattr(acct, "trade_mode", None))
     if acct_check["verified"] is not True:
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         # Do not upload actual identity/broker balances from the mismatched account.
         publish_profile_state("VERIFICATION", {"verified": False, "reason": "ACCOUNT_BINDING_MISMATCH"}, now_utc)
         raise RuntimeError("Demo account binding failed; telemetry and entries blocked.")
     terminal_info = mt5.terminal_info()
     cloud_algo = profile.get("entry_release_enabled") is True and master_enabled(remote_status)
-    algo_enabled = (not PHASE5_VALIDATION_LOCK and terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
+    algo_enabled = (pilot_scope_enabled(acct_check) and not pilot_attempt_consumed(files_dir, acct_check) and terminal_algo and cloud_algo and bool(getattr(acct, "trade_expert", False))
                     and bool(getattr(terminal_info, "connected", False))
                     and bool(getattr(terminal_info, "trade_allowed", False))
                     and os.getenv("AUREON_DEMO_ENTRY_ENABLED") == "true")
@@ -340,6 +376,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     if (refreshed is None or int(refreshed.login) != account_login or
             getattr(refreshed, "server", None) != account_server or getattr(refreshed, "trade_mode", None) != 0):
         atomic_write(files_dir / "aureon_demo_gate_v1.txt", "")
+        atomic_write(files_dir / PILOT_GATE_FILE, "")
         atomic_write(files_dir / RISK_FILE, "")
         raise RuntimeError("MT5 account changed during sync.")
     # A fresh, persistent account risk baseline is mandatory for a future release.
@@ -356,6 +393,16 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
     )
     algo_enabled = algo_enabled and risk_status == "BASELINE_AND_LIMITS_READY"
     acct_check["pilot_risk_status"] = risk_status
+    acct_check["pilot_v264_ready"] = (pilot_scope_enabled(acct_check)
+        and not pilot_attempt_consumed(files_dir, acct_check)
+        and risk_status == "BASELINE_AND_LIMITS_READY"
+        and risk_positions is not None and not risk_positions and orders is not None and not orders
+        and news_state.get("feed_healthy") is True
+        and news_state.get("entry_blocked") is False
+        and news_state.get("in_blackout") is False
+        and not stale_tick
+        and 0 <= int(time.time()) - issued_epoch <= GATE_TTL_SECONDS)
+    algo_enabled = algo_enabled and acct_check["pilot_v264_ready"]
     acct_check["risk_config_revision"] = profile.get("risk_config_revision") if risk_status in ("BASELINE_AND_LIMITS_READY","DAILY_LOSS_HALT") else None
     daily_reference = daily_reference_for_report(files_dir, acct_check, int(time.time()), risk_status)
     acct_check["daily_risk_reference"] = daily_reference
@@ -404,7 +451,7 @@ def sync_cycle(peak_equity: float, day_start_equity: float, current_day: object,
                      prefer="resolution=merge-duplicates,return=minimal")
     # The profile row is immutable; publish only account-scoped state.
     publish_profile_state("VERIFICATION", {k: acct_check[k] for k in (
-        "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason", "pilot_risk_status", "risk_config_revision", "daily_risk_reference")}, now_utc)
+        "verified", "mt5_login", "mt5_server", "expected_login", "expected_server", "reason", "pilot_risk_status", "risk_config_revision", "daily_risk_reference", "pilot_v264_ready")}, now_utc)
     publish_profile_state("NEWS", news_state, now_utc)
     relay_setup_radar_files(files_dir, datetime.now(timezone.utc), acct_check)
     # Legacy trades are retained as an archive; never write fabricated R or partial closes.
@@ -505,6 +552,7 @@ def main() -> None:
                 folder = find_mql5_files_dir(find_mt5_terminal_exe())
                 if folder is not None:
                     atomic_write(folder / "aureon_demo_gate_v1.txt", "")
+                    atomic_write(folder / PILOT_GATE_FILE, "")
                     atomic_write(folder / RISK_FILE, "")
             except OSError:
                 pass

@@ -25,18 +25,13 @@ bool PilotPositiveNumber(string raw,double &out)
 }
 
 // A matching, fresh risk lease is necessary but never sufficient to allow orders.
-bool ReadDemoPilotRisk(long login,string server,string profile,DemoPilotRisk &out)
+bool ParseDemoPilotRisk(string raw,long now,long login,string server,string profile,DemoPilotRisk &out)
 {
    ZeroMemory(out);
-   int h=FileOpen("aureon_demo_risk_v263_config.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE);
-   if(h==INVALID_HANDLE) return false;
-   if(FileSize(h)>1000) { FileClose(h); return false; }
-   string raw=FileReadString(h);
-   bool extra=!FileIsEnding(h); FileClose(h);
    string f[];
-   if(extra || StringSplit(raw,StringGetCharacter("|",0),f)!=22 || f[0]!="AUREON_RISK_V263_CONFIG") return false;
+   if(StringSplit(raw,StringGetCharacter("|",0),f)!=22 || f[0]!="AUREON_RISK_V263_CONFIG") return false;
    if(!IsGateDecimal(f[1]) || !IsGateDecimal(f[2]) || !IsGateDecimal(f[5])) return false;
-   long now=(long)TimeGMT(), age=now-StringToInteger(f[1]);
+   long age=now-StringToInteger(f[1]);
    if(age<0 || age>30 || StringToInteger(f[2])!=login || f[3]!=server || f[4]!=profile || StringToInteger(f[5])!=now/86400) return false;
    if(!PilotPositiveNumber(f[6],out.dailyReference) || !PilotPositiveNumber(f[7],out.drawdownReference) ||
       !PilotPositiveNumber(f[8],out.dailyPct) || out.dailyPct>100 ||
@@ -51,6 +46,17 @@ bool ReadDemoPilotRisk(long login,string server,string profile,DemoPilotRisk &ou
       out.maxEntries[i]=(int)count; out.maxSpread[i]=(int)spread;
    }
    return true;
+}
+
+bool ReadDemoPilotRisk(long login,string server,string profile,DemoPilotRisk &out)
+{
+   ZeroMemory(out);
+   int h=FileOpen("aureon_demo_risk_v263_config.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ|FILE_SHARE_WRITE);
+   if(h==INVALID_HANDLE) return false;
+   if(FileSize(h)>1000) { FileClose(h); return false; }
+   string raw=FileReadString(h);
+   bool extra=!FileIsEnding(h); FileClose(h);
+   return !extra && ParseDemoPilotRisk(raw,(long)TimeGMT(),login,server,profile,out);
 }
 
 // Budget remaining before either durable account loss boundary, in account currency.

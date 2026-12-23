@@ -74,10 +74,11 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
   const keys = Object.keys(symbols).filter(key => radarFresh(symbols[key], now));
   const key = keys.includes(selected) ? selected : keys[0] ?? "";
   const r = symbols[key];
-  const evidence = r && [2,3].includes(r.schema_version ?? 0) ? r.evidence : undefined;
-  const phase5 = r?.schema_version === 3;
+  const evidence = r && [2,3,4].includes(r.schema_version ?? 0) ? r.evidence : undefined;
+  const phase5 = r?.schema_version === 3 || r?.schema_version === 4;
+  const pilot = r?.schema_version === 4;
   const state = result.profileId === profileId ? result.state : "SYNCING";
-  const status = phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
+  const status = pilot ? "Supervised demo pilot" : phase5 ? "Validation · orders locked" : evidence ? "Verified telemetry" : r ? "Legacy snapshot" : state === "SYNCING" ? "Syncing" : state === "RADAR_UNAVAILABLE" ? "Unavailable" : "Awaiting fresh snapshot";
   const current = evidence?.[activeStrategy];
   return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
     {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">
@@ -95,7 +96,7 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
             <strong className="au-small">{phase5 ? "Qualified M5 setup zone" : "M5 zone observation (legacy detector)"}</strong>
             <span className="au-small">M15 bias: {r.m15_bias} · {evidence.fvg_observation}</span>
             {r.strat_01.fvg_present && <span className="au-small">{r.strat_01.direction} · {number(r.strat_01.zone_low,5)} – {number(r.strat_01.zone_high,5)} · Midpoint {number((r.strat_01.zone_low+r.strat_01.zone_high)/2,5)}</span>}
-            <span className="au-muted au-small">{phase5 ? "Entry requires a closed M1 midpoint touch, a later M1 confirmation, and a fresh bid/ask within midpoint tolerance. Orders remain locked." : "Price location is observational, not a required retracement or confirmation."}</span>
+            <span className="au-muted au-small">{phase5 ? "Entry requires a closed M1 midpoint touch, a later M1 confirmation, and a fresh bid/ask within midpoint tolerance. All execution gates must pass." : "Price location is observational, not a required retracement or confirmation."}</span>
           </div>}
           <LastDecision trace={current.decision} now={now} isFvg={phase5 && activeStrategy === "strat_01"} />
         </section>}

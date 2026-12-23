@@ -39,8 +39,11 @@ class RadarTests(unittest.TestCase):
         self.assertIn("if(!g_safetyController.IsBoundDemo())",observer)
         self.assertIn("utcNow-g_lastRadarPublished<5",observer)
         timer = text.split("void OnTimer()", 1)[1]
-        self.assertIn("RefreshBridgeGateState(); PublishRadarSnapshot();", timer)
-        for call in ("SubmitSignal(", "SubmitOrShadow(", ".Evaluate(", ".Buy(", ".Sell(", ".CloseAllForSymbol(", ".CancelPendingForSymbol("):
+        self.assertIn("RefreshBridgeGateState();", timer)
+        self.assertIn("PublishRadarSnapshot();", timer)
+        self.assertIn("!ValidationLocked() && g_safetyController.CanExecuteOrder()",timer)
+        self.assertIn("g_bridgeNewsFlatten || g_newsGuard.ShouldFlattenOpen",timer)
+        for call in ("SubmitSignal(", "SubmitOrShadow(", ".Evaluate(", ".Buy(", ".Sell(", ".CancelPendingForSymbol("):
             self.assertNotIn(call, timer)
         self.assertEqual(text.count("if(!CanSubmitStrategy("),2)
 
@@ -53,7 +56,7 @@ class RadarTests(unittest.TestCase):
         self.assertIn("if(!ch || !disp || impulse==0) continue",text)
         self.assertIn("f.touchTime=m1[i].time+60; continue",text)
         self.assertIn("MathAbs(price-f.midpoint)<=f.tolerance",text)
-        self.assertIn("version in (2, 3)", (ROOT/"backend/scripts/mt5_supabase_sync.py").read_text())
+        self.assertIn("version in (2, 3, 4)", (ROOT/"backend/scripts/mt5_supabase_sync.py").read_text())
 
 if __name__ == "__main__":
     unittest.main()

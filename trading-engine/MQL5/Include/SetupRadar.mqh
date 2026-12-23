@@ -117,10 +117,10 @@ public:
          +"FVG: "+snap.availability1+"\nLatest FVG check: "+snap.stage1+"\n"+snap.checklist1+"\nZone observation only: "+snap.fvgObservation+"\n"
          +"Break/retest: "+snap.availability2+"\nLast M5 check: "+snap.stage2+"\n"+snap.checklist2+"\n"
          +"Breaker: "+snap.availability3+"\nLast M5 check: "+snap.stage3+"\n"+snap.checklist3+"\n"
-         +"N/I = not implemented; N/C = not checked. Observation only.";
+         +"N/I = not implemented; N/C = not checked. Demo pilot gates apply.";
       Comment(hud);
 
-      string jHead="{\"schema_version\":3,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
+      string jHead="{\"schema_version\":4,\"profile_id\":"+RadarQuote(snap.profileId)+",\"account_login\":"+IntegerToString(snap.accountLogin)
          +",\"account_server\":"+RadarQuote(snap.accountServer)+",\"observed_epoch\":"+IntegerToString((long)snap.timestampUtc)
          +",\"symbol\":"+RadarQuote(snap.symbol)+",\"timestamp_utc\":"+RadarQuote(TimeToString(snap.timestampUtc,TIME_DATE|TIME_SECONDS))
          +",\"m15_bias\":"+RadarQuote(snap.m15Bias)+",\"h1_bias\":"+RadarQuote(snap.h1Bias)+",\"h4_bias\":"+RadarQuote(snap.h4Bias)+",";

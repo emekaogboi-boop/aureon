@@ -78,3 +78,17 @@ test("v3 accepts a real waiting state; no readiness fabricated",()=>{
   assert.equal(validRadar(s),true);
   assert.equal(radarFresh(s,(observed+36)*1000),false);
 });
+
+test("v4 requires a one-attempt gate and only permits gold on the isolated pilot profile",()=>{
+  const s=structuredClone(v3);
+  s.schema_version=4;
+  s.profile_id="local-validation-261";
+  s.evidence.gates.criteria.find(c=>c.id==="validation").state="PASS";
+  assert.equal(validRadar(s),false);
+  s.evidence.gates.criteria.push(row("pilot_attempt","PASS"));
+  assert.equal(validRadar(s),true);
+  assert.equal(validRadar({...s,symbol:"BTCUSDm"}),false);
+  assert.equal(validRadar({...s,profile_id:"other"}),false);
+  s.evidence.gates.criteria.find(c=>c.id==="pilot_attempt").state="BLOCKED";
+  assert.equal(validRadar(s),true);
+});

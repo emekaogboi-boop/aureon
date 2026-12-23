@@ -10,7 +10,7 @@ import { NewsGuardPanel } from "@/src/components/NewsAndInstrumentsPanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultTone, resultClass, strategyName, formatUtc, type Tone } from "@/src/components/ui";
 
 const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> = {
-  ARMED: { title: "Bridge reports armed", text: "Orders still require a valid MT5 lease, account identity and local execution permission.", tone: "good" },
+  ARMED: { title: "Bridge reports armed", text: "One supervised gold demo submission only. MT5 still requires fresh leases, verified identity and local permission.", tone: "good" },
   PAUSED: { title: "Execution paused", text: "The master gate is paused. New entries require a fresh verified authorization.", tone: "neutral" },
   EMERGENCY_STOP: { title: "Halt requested", text: "New entries are halted. This does not confirm a broker position closure.", tone: "bad" },
   DAILY_LOSS_HALT: { title: "Daily loss halt", text: "The bridge reports a daily loss circuit breaker.", tone: "bad" },
@@ -93,7 +93,7 @@ export default function ExecutionOverview() {
     <div className="au-grid-hero">
       <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className="au-gate" actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
         <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Development lock" : meta.title}</div>
-        <p className="au-gate-description">{validationLock ? "Phase 5 strategy validation build: all new entries are locked. Monitoring remains available." : !releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
+        <p className="au-gate-description">{validationLock ? "New entries locked: supervised pilot scope, bridge readiness or one-attempt authorization unavailable." : !releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
         <dl className="au-grid-2" style={{ marginTop: 18, gap: 9 }}>
           <div className="au-info-box"><dt className="au-muted">Master command</dt><dd>{account ? requested ? "Arm requested" : "Pause requested" : "—"}</dd></div>
           <div className="au-info-box"><dt className="au-muted">Bridge gate</dt><dd>{status ? meta.title : "Awaiting heartbeat"}</dd></div>
