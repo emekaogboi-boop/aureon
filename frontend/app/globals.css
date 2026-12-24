@@ -301,3 +301,21 @@ svg { flex-shrink: 0; }
 @media(max-width:760px){.au-research-hero{grid-template-columns:1fr;padding:18px;}}
 
 :root{--font-geist-sans:system-ui,sans-serif;--font-geist-mono:ui-monospace,monospace;}
+
+/* V3 radar colors express observed readiness, never authorization. */
+.au-radar-status { --radar-color: var(--muted); --radar-soft: var(--raised); border-left: 3px solid var(--radar-color); }
+.au-radar-status[data-tone="good"] { --radar-color: var(--positive); --radar-soft: var(--positive-soft); }
+.au-radar-status[data-tone="bad"] { --radar-color: var(--negative); --radar-soft: var(--negative-soft); }
+.au-radar-status-message { color: var(--radar-color); font-weight: 600; overflow-wrap: anywhere; }
+.au-radar-status > svg { color: var(--radar-color); }
+.au-radar-card-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.au-radar-card-heading strong { font-size: 14px; }
+.au-radar-status p { margin: 6px 0 0; }
+.au-radar-gate-content { flex: 1; min-width: 0; }
+.au-radar-confirmed { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: var(--positive); font-size: 12px; font-weight: 600; }
+
+/* Strategy configuration: match the existing account form in both themes. */
+.au-market-rules, .au-market-rules details { border-color: var(--border); min-width: 0; }
+.au-market-rules .au-input { display: block; margin-top: 6px; min-width: 0; max-width: 100%; }
+.au-market-rules .au-input option { background: var(--raised); color: var(--text); }
+.au-market-rules label { min-width: 0; overflow-wrap: anywhere; }

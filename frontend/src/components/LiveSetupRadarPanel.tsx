@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, Clock3, Radio, MinusCircle, ShieldAlert } from "lucide-react";
 import { radarFresh, isV3Radar } from "@/src/lib/workspace-state.mjs";
+import { commonGateStatus, fvgRadarStatus, breakRetestRadarStatus, orbRadarStatus } from "@/src/lib/radar-status.mjs";
 import { secureFetch, profileQuery } from "@/src/lib/supabase";
 import { Empty, Panel, Tag, number, formatUtc } from "@/src/components/ui";
 
@@ -26,7 +27,7 @@ interface SymbolRadarData {
 }
 const stateMeta = {
   PASS: { label: "Passed", tone: "good", Icon: CheckCircle2 },
-  WAIT: { label: "Waiting", tone: "blue", Icon: Clock3 },
+  WAIT: { label: "Waiting", tone: "bad", Icon: Clock3 },
   BLOCKED: { label: "Blocked", tone: "bad", Icon: ShieldAlert },
   NOT_EVALUATED: { label: "Not checked", tone: "neutral", Icon: MinusCircle },
   NOT_IMPLEMENTED: { label: "Not implemented", tone: "neutral", Icon: MinusCircle },
@@ -34,7 +35,7 @@ const stateMeta = {
 function Criterion({ item }: { item: CriterionData }) {
   const meta = stateMeta[item.state];
   return <div className="au-radar-criterion"><div className="au-row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-    <span className="au-radar-label"><meta.Icon size={15} className={item.state === "PASS" ? "au-positive" : item.state === "BLOCKED" ? "au-negative" : "au-muted"} />{item.label}</span>
+    <span className="au-radar-label"><meta.Icon size={15} className={item.state === "PASS" ? "au-positive" : ["WAIT","BLOCKED"].includes(item.state) ? "au-negative" : "au-muted"} />{item.label}</span>
     <Tag tone={meta.tone}>{meta.label}</Tag></div><p>{item.detail}</p></div>;
 }
 const strategyIds = ["strat_01","strat_02","strat_03"] as const;
@@ -46,6 +47,38 @@ function LastDecision({ trace, now, isFvg }: { trace: Trace; now: number; isFvg:
     {!trace.criteria.length && <p className="au-small au-muted">No strategy criteria evaluated.</p>}
     {trace.criteria.map(item => <Criterion key={item.id} item={item} />)}</>;
 }
+function RadarCard({ title, status, children }: { title: string; status: ReturnType<typeof fvgRadarStatus>; children?: ReactNode }) {
+  return <div className="au-info-box au-radar-status" data-tone={status.tone}>
+    <div className="au-radar-card-heading"><strong>{title}</strong><Tag tone={status.tone} dot>{status.label}</Tag></div>
+    <p className="au-radar-status-message">{status.message}</p>
+    {status.confirmed && <div className="au-radar-confirmed"><CheckCircle2 size={15}/><span>{status.confirmed}</span></div>}
+    {children}
+  </div>;
+}
+
+function V3Radar({ radar: r }: { radar: SymbolRadarData }) {
+  const gate = commonGateStatus(r.execution_status, r.gates);
+  return <>
+    <div className="au-radar-banner au-radar-status" data-tone={gate.tone}>
+      {gate.tone === "good" ? <CheckCircle2 size={20}/> : <ShieldAlert size={20}/>}
+      <div className="au-radar-gate-content">
+        <div className="au-radar-card-heading"><span className="au-small au-muted">Current common gates</span><Tag tone={gate.tone} dot>{gate.label}</Tag></div>
+        <strong className="au-radar-status-message">{gate.message}</strong>
+      </div>
+    </div>
+    <details className="au-radar-gates"><summary>Execution gate checklist</summary>
+      <div className="au-grid-2">{[{label:"Account session",state:r.gates.session_ok},{label:"Spread",state:r.gates.spread_ok},{label:"News protection",state:r.gates.news_ok}].map(g=><div key={g.label} className="au-detail-row"><span>{g.label}</span><Tag tone={g.state?"good":"bad"}>{g.state?"Passed":"Waiting or blocked"}</Tag></div>)}</div>
+    </details>
+    <div className="au-grid-2">
+      <RadarCard title="Multi-timeframe FVG" status={fvgRadarStatus(r.strat_01.enabled, r.mtf_fvg?.status)}>
+        {r.strat_01.enabled && <p className="au-small au-muted">Timeframe: {r.mtf_fvg?.timeframe||"—"} · Overlap: {r.mtf_fvg?.overlap_count??0} ({r.mtf_fvg?.overlap_frames||"—"})</p>}
+      </RadarCard>
+      <RadarCard title="Break & retest" status={breakRetestRadarStatus(r.strat_02)}/>
+      <RadarCard title="Opening range breakout" status={orbRadarStatus(r.orb?.enabled, r.orb?.status)}/>
+    </div>
+  </>;
+}
+
 export default function LiveSetupRadarPanel({ profileId }: { profileId: string }) {
   const [result, setResult] = useState<{ profileId: string; symbols: Record<string, SymbolRadarData>; state: string }>({ profileId: "", symbols: {}, state: "SYNCING" });
   const [selected, setSelected] = useState("");
@@ -85,7 +118,7 @@ export default function LiveSetupRadarPanel({ profileId }: { profileId: string }
   return <Panel title="Live setup radar" description="See what MT5 is observing and the criteria it checked. Readiness never authorizes an order." icon={<Radio size={18} />} actions={<Tag tone={v3 || evidence ? "blue" : state === "RADAR_UNAVAILABLE" ? "bad" : "neutral"} dot>{status}</Tag>}>
     {!r ? <Empty icon={<Radio />} title={status} description="Waiting for an account-verified snapshot less than 35 seconds old." /> : <div className="au-stack">
       <div className="au-tabs" aria-label="Radar instruments">{keys.map(symbol => <button key={symbol} className="au-tab" aria-pressed={symbol === key} onClick={() => setSelected(symbol)}>{symbol}</button>)}</div>
-      {v3 ? <><div className="au-radar-banner"><ShieldAlert size={20}/><div><span className="au-small au-muted">Current common gates</span><strong>{r.execution_status}</strong></div></div><details className="au-radar-gates"><summary>Execution gate checklist</summary><div className="au-grid-2">{[{label:"Account session",state:r.gates.session_ok},{label:"Spread",state:r.gates.spread_ok},{label:"News protection",state:r.gates.news_ok}].map(g=><div key={g.label} className="au-detail-row"><span>{g.label}</span><Tag tone={g.state?"good":"bad"}>{g.state?"Passed":"Waiting or blocked"}</Tag></div>)}</div></details><div className="au-grid-2"><div className="au-info-box"><strong>Multi-timeframe FVG</strong><p>{r.mtf_fvg?.status}</p><p>Timeframe: {r.mtf_fvg?.timeframe||"—"} · Overlap: {r.mtf_fvg?.overlap_count??0} ({r.mtf_fvg?.overlap_frames||"—"})</p></div><div className="au-info-box"><strong>Break &amp; retest</strong><p>{r.strat_02.enabled?r.strat_02.active?"Waiting for retest":"Scanning":"Disabled"}</p></div><div className="au-info-box"><strong>Opening range breakout</strong><p>{r.orb?.enabled?r.orb.status:"Disabled"}</p></div></div></>:!evidence ? <div className="au-info-box"><strong>Legacy MT5 radar</strong><p className="au-muted au-small">This EA version does not report the decision checklist. Update the demo EA to see actual waiting conditions.</p>
+      {v3 ? <V3Radar radar={r}/>:!evidence ? <div className="au-info-box"><strong>Legacy MT5 radar</strong><p className="au-muted au-small">This EA version does not report the decision checklist. Update the demo EA to see actual waiting conditions.</p>
         <p className="au-small">M15: {r.m15_bias} · H1: {r.h1_bias} · H4: {r.h4_bias}</p></div> : <>
         <div className="au-radar-banner"><ShieldAlert size={20} /><div><span className="au-small au-muted">Current common gates</span><strong>{evidence.gates.stage}</strong></div></div>
         <details className="au-radar-gates"><summary>Execution gate checklist</summary><div className="au-grid-2">
