@@ -76,6 +76,7 @@ export interface AccountProfile {
   max_dd_pct: number;
   dd_mode: string;
   entry_release_enabled: boolean;
+  v3_runtime?:boolean;
   risk_config_revision?: number;
 }
 
@@ -109,6 +110,8 @@ export async function fetchBotTelemetry(profileId = selectedProfileId()): Promis
   trades_source: "broker_journal" | "legacy_archive";
   master_requested: boolean;
   validation_lock?: boolean;
+  runtime_revision?:number;
+  configured_rules_count?:number|null;
 }> {
   return secureFetch("/api/telemetry" + profileQuery(profileId));
 }
@@ -129,3 +132,4 @@ export async function triggerEmergencyStop(profileId = selectedProfileId()) {
   // One atomic per-account master halt; does not mutate other accounts or claim a broker close.
   await command("master", false, profileId);
 }
+

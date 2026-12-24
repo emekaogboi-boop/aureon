@@ -1,7 +1,7 @@
+import {validateRuntime} from "./runtime-v3-validation.mjs";
 import { radarFresh } from "./workspace-state.mjs";
 // Server-route-only helpers. Never import this module from a client component.
 // No service-role key is used by the web application.
-const PHASE5_VALIDATION_LOCK = true;
 const cookieName = "__Host-aureon-session";
 const profilePattern = /^[A-Za-z0-9_-]{1,64}$/;
 const strategies = new Set(["STRAT_01_LIQUIDITY_CHOCH_FVG", "STRAT_02_BREAK_RETEST", "STRAT_03_BREAKER_BLOCK"]);
@@ -37,10 +37,10 @@ export function sameOrigin(req) {
   const origin = req.headers.get("origin");
   if (origin !== new URL(req.url).origin) throw new ApiError(403, "Cross-origin request rejected");
 }
-export async function body(req) {
+export async function body(req, maxLength=4096) {
   if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new ApiError(415, "JSON required");
   const text = await req.text();
-  if (text.length > 4096) throw new ApiError(413, "Request too large");
+  if (text.length > maxLength) throw new ApiError(413, "Request too large");
   try {
     const input = JSON.parse(text);
     if (!input || Array.isArray(input) || typeof input !== "object") throw new Error();
@@ -127,15 +127,6 @@ async function state(ctx, profile, kind) {
   return rows[0];
 }
 
-async function pilotValidationLocked(ctx, profile) {
-  if (profile.id !== "local-validation-261" || profile.category !== "PERSONAL_DEMO" ||
-      profile.entry_release_enabled !== true) return PHASE5_VALIDATION_LOCK;
-  const verification = await state(ctx, profile, "VERIFICATION");
-  const v = verification?.payload;
-  return !(v?.verified === true && v.forward_v266_ready === true &&
-    v.pilot_risk_status === "BASELINE_AND_LIMITS_READY" &&
-    String(v.mt5_login) === String(profile.mt5_login) && v.mt5_server === profile.mt5_server);
-}
 
 export function sessionGET(req) {
   return handle(async () => {
@@ -194,6 +185,30 @@ export function profilesPOST(req) {
     throw new ApiError(403, "Identity is administrator-managed; changing the viewed account never changes an MT5 binding");
   });
 }
+async function runtimeRow(ctx,profile) {
+  const rows=await scoped(ctx,profile,"aureon_v3_runtime",{select:"*"});
+  if(rows.length>1)throw new ApiError(503,"Invalid runtime settings");
+  return rows[0]??null;
+}
+export function runtimeGET(req) {
+ return handle(async()=>{
+  const ctx=await session(req),profile=await requireProfile(ctx,queryProfile(req));
+  return json({profile,runtime:await runtimeRow(ctx,profile),verification:(await state(ctx,profile,"VERIFICATION"))?.payload??null});
+ });
+}
+export function runtimePOST(req) {
+ return handle(async()=>{
+  sameOrigin(req); const ctx=await session(req),input=await body(req,65536),profile=await requireProfile(ctx,input.profile_id);
+  if(!["save","arm","disarm"].includes(input.action)||!Number.isSafeInteger(input.revision))throw new ApiError(400,"Invalid runtime command");
+  if(input.action==="save"&&(!validateRuntime(input.config)||(profile.category!=="PERSONAL_DEMO"&&input.config.dd_enabled!==true)||
+      profile.category==="PERSONAL_DEMO"&&input.config.broker_mode!=="DEMO"||profile.category==="PERSONAL_LIVE"&&input.config.broker_mode!=="REAL"))throw new ApiError(400,"Invalid strategy or risk settings");
+  const data=await sb("/rest/v1/rpc/aureon_v3_runtime_command",ctx.token,{method:"POST",body:JSON.stringify({
+    p_profile:profile.id,p_revision:input.revision,p_action:input.action,p_config:input.action==="save"?input.config:null,p_phrase:input.phrase??""})});
+  const runtime=Array.isArray(data)?data[0]:data;
+  if(runtime?.profile_id!==profile.id)throw new ApiError(503,"No verified command response");
+  return json({runtime});
+ });
+}
 export function telemetryGET(req) {
   return handle(async () => {
     const ctx = await session(req);
@@ -206,27 +221,32 @@ export function telemetryGET(req) {
     ]);
     if (statuses.length > 1 || commands.length !== 1) throw new ApiError(503, "Account state is incomplete");
     const status = statuses[0] ?? null;
-    if (status && (String(status.account_login) !== String(profile.mt5_login) || status.execution_mode !== "DEMO")) throw new ApiError(503, "Unverified telemetry identity");
+    let runtime=null;
+    try{runtime=await runtimeRow(ctx,profile);}catch(e){if(!(e instanceof ApiError)||e.status!==503)throw e;}
+    const v3=!!runtime&&validateRuntime(runtime.config);
+    const configured_rules_count=v3?Object.values(runtime.config.market_rules).flatMap(m=>Object.values(m)).filter(r=>r.enabled).length:null;
+    const verifiedMode=profile.category==="PERSONAL_DEMO"?"DEMO":profile.category==="PERSONAL_LIVE"?"REAL":runtime?.config?.broker_mode;
+    const reportedMode=verifiedMode==="REAL"?"LIVE":"DEMO";
+    if (status && (String(status.account_login) !== String(profile.mt5_login) || status.execution_mode !== (v3?reportedMode:"DEMO"))) throw new ApiError(503, "Unverified telemetry identity");
     let trades=legacyTrades, trades_source="legacy_archive";
-    if (profile.category==="PERSONAL_DEMO") {
+    if (profile.category==="PERSONAL_DEMO" || v3) {
       // Missing migration is an explicit archive fallback; never merge, double-count or estimate.
       let canonical;
       try { canonical=await scoped(ctx,profile,"aureon_journal_positions",{select:"*",order:"opened_at_utc.desc.nullslast",limit:"25"}); }
       catch(e) { if (!(e instanceof ApiError) || e.status!==503 || e.message!=="Secure data service unavailable") throw e; }
       if (canonical) {
         trades=journalIdentity(canonical,profile).filter(r=>r.status==="OPEN"||r.status==="CLOSED").map(r=>({
-          ...r,id:r.position_id,ticket:r.position_id,execution_mode:"DEMO",
+          ...r,id:r.position_id,ticket:r.position_id,execution_mode:v3?reportedMode:"DEMO",
           stop_loss:null,take_profit:null,breakeven_armed:false
         }));
         trades_source="broker_journal";
       }
     }
-    const requested = commands[0].algo_enabled === true;
-    const validationLock = await pilotValidationLocked(ctx, profile);
-    return json({ account: profile, status: status ? {
-      ...status, algo_enabled: !validationLock && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
-        ["DAILY_LOSS_HALT","MAX_DD_HALT"].includes(status.gate_state) ? status.gate_state : validationLock || !requested || !profile.entry_release_enabled ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
-    } : null, controls, trades, trades_source, source: "supabase", validation_lock: validationLock, master_requested: requested });
+    const requested = v3 && runtime.armed===true;
+    return json({ account: runtime?{...profile,...(v3?runtime.config:{}), v3_runtime:true, entry_release_enabled:v3}:profile, status: status ? {
+      ...status, algo_enabled: v3 && requested && status.algo_enabled === true, gate_state: !fresh(status.last_heartbeat_utc) ? "STALE_FEED" :
+        v3 && ["DAILY_LOSS_HALT","MAX_DD_HALT"].includes(status.gate_state) ? status.gate_state : !v3 || !requested ? "PAUSED" : ["ARMED", "PAUSED", "EMERGENCY_STOP", "DAILY_LOSS_HALT", "MAX_DD_HALT", "STALE_FEED"].includes(status.gate_state) ? status.gate_state : "PAUSED",
+    } : null, controls, trades, trades_source, source: "supabase", validation_lock: !v3, master_requested: requested, runtime_revision:runtime?.revision??0, configured_rules_count });
   });
 }
 export function commandPATCH(req) {
@@ -235,6 +255,8 @@ export function commandPATCH(req) {
     const ctx = await session(req);
     const input = await body(req);
     const profile = await requireProfile(ctx, input.profile_id);
+    if (input.action === "master" && input.enabled === true) throw new ApiError(403, "Use V3 execution settings to authorize entries");
+    if ((input.action === "risk_config" || input.action === "strategy") && await runtimeRow(ctx,profile)) throw new ApiError(409, "Manage market and risk rules in V3 execution settings");
     if (input.action === "risk_config") {
       const validPct = v => typeof v === "number" && Number.isFinite(v) && v>=.001 && v<=100 && Math.abs(v*1000-Math.round(v*1000))<1e-8;
       if (!Number.isInteger(profile.risk_config_revision)) throw new ApiError(409, "Risk settings migration required");
@@ -260,8 +282,6 @@ export function commandPATCH(req) {
     if (typeof input.enabled !== "boolean") throw new ApiError(400, "Explicit boolean required");
     let rows;
     if (input.action === "master") {
-      if (input.enabled && await pilotValidationLocked(ctx, profile))
-        throw new ApiError(403, "Demo release locked");
       rows = await scoped(ctx, profile, "aureon_account_commands", { select: "profile_id,algo_enabled" },
         { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ algo_enabled: input.enabled }) });
       if (rows.length !== 1 || rows[0].algo_enabled !== input.enabled) throw new ApiError(409, "Command not confirmed");
@@ -323,7 +343,11 @@ export function journalGET(req) {
     }
     const days = Number(params.get("days") ?? "30");
     if (![7,30,90].includes(days)) throw new ApiError(400,"Choose 7, 30 or 90 days");
-    if (profile.category !== "PERSONAL_DEMO") return json({account:profile,rows:[],sync:null,days,truncated:false,complete:false});
+
+    if(profile.category!=="PERSONAL_DEMO"){
+      const runtime=await runtimeRow(ctx,profile).catch(()=>null);
+      if(!runtime||!validateRuntime(runtime.config))return json({account:profile,rows:[],sync:null,days,truncated:false,complete:false});
+    }
     const cutoff = new Date(Date.now()-days*86400000).toISOString();
     const [raw,syncRows] = await Promise.all([
       scoped(ctx,profile,"aureon_journal_positions",{select:"*",or:"(closed_at_utc.gte."+cutoff+",closed_at_utc.is.null)",order:"opened_at_utc.desc.nullslast,position_id.asc",limit:"501"}),
@@ -342,3 +366,4 @@ export function journalGET(req) {
     return json({account:profile,rows:rows.slice(0,500),sync,days,truncated,complete});
   });
 }
+

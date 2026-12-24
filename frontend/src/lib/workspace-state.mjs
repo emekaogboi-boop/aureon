@@ -7,7 +7,7 @@ export function heartbeat(status, now = Date.now()) {
     age: Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : null };
 }
 export function releaseEligible(account) {
-  return account?.category === "PERSONAL_DEMO" && account.entry_release_enabled === true;
+  return account?.v3_runtime === true || (account?.category === "PERSONAL_DEMO" && account.entry_release_enabled === true);
 }
 export function reportedGate(status, account, requested, now = Date.now()) {
   if (!status) return "PAUSED";
@@ -45,7 +45,11 @@ function validTrace(t, observed) {
   }
   return true;
 }
+export function isV3Radar(r) {
+  return r?.schema_version===4 && (r.execution_status!==undefined || r.mtf_fvg!==undefined || r.orb!==undefined);
+}
 export function validRadar(r) {
+  if(isV3Radar(r))return legacyRadarShape(r)&&Number.isInteger(r.observed_epoch)&&typeof r.profile_id==="string"&&typeof r.execution_status==="string"&&typeof r.mtf_fvg?.status==="string"&&Number.isInteger(r.mtf_fvg?.overlap_count)&&typeof r.orb?.status==="string";
   if (!legacyRadarShape(r)) return false;
   if (r.schema_version === undefined || r.schema_version === 1) return r.evidence === undefined;
   if (![2,3,4,5,6].includes(r.schema_version) || !Number.isInteger(r.observed_epoch) || r.observed_epoch <= 0) return false;
@@ -99,3 +103,4 @@ export function radarHints(r) {
       !r.strat_03.active ? "Waiting for breaker block" : !r.strat_03.m15_reacted ? "Waiting for M15 reaction" : "Reaction detected · further confirmation unreported",
   ];
 }
+

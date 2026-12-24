@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Wallet, ChartNoAxesCombined, TrendingUp, Layers, ShieldCheck, Power, AlertOctagon, ArrowUpRight, Clock3, Lock } from "lucide-react";
-import { type AccountProfile, type BotStatusRow, type GateState, type StrategyControlRow, type TradeJournalRow, selectedProfileId, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
+import { type AccountProfile, type BotStatusRow, type GateState, type StrategyControlRow, type TradeJournalRow, selectedProfileId, secureFetch, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
 import { heartbeat, releaseEligible as isReleaseEligible, reportedGate } from "@/src/lib/workspace-state.mjs";
 import LiveSetupRadarPanel from "@/src/components/LiveSetupRadarPanel";
 import { NewsGuardPanel } from "@/src/components/NewsAndInstrumentsPanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultTone, resultClass, strategyName, formatUtc, type Tone } from "@/src/components/ui";
 
 const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> = {
-  ARMED: { title: "Bridge reports armed", text: "All four demo instruments are eligible; distinct setups can hold concurrent positions within one shared account risk budget. Fresh leases, verified identity and local permission remain required.", tone: "good" },
+  ARMED: { title: "Bridge reports armed", text: "Eligible market and strategy rules remain subject to the shared account risk budget, a fresh verified lease and local terminal permission.", tone: "good" },
   PAUSED: { title: "Execution paused", text: "The master gate is paused. New entries require a fresh verified authorization.", tone: "neutral" },
   EMERGENCY_STOP: { title: "Halt requested", text: "New entries are halted. This does not confirm a broker position closure.", tone: "bad" },
   DAILY_LOSS_HALT: { title: "Daily loss halt", text: "The bridge reports a daily loss circuit breaker.", tone: "bad" },
@@ -20,12 +20,14 @@ const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> =
 
 export default function ExecutionOverview() {
   const [status, setStatus] = useState<BotStatusRow | null>(null);
+  const [configuredRules,setConfiguredRules]=useState<number|null>(null);
   const [controls, setControls] = useState<StrategyControlRow[]>([]);
   const [tradesSource, setTradesSource] = useState("legacy_archive");
   const [trades, setTrades] = useState<TradeJournalRow[]>([]);
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [validationLock, setValidationLock] = useState(true);
   const [requested, setRequested] = useState(false);
+  const [revision,setRevision]=useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmHalt, setConfirmHalt] = useState(false);
@@ -41,12 +43,12 @@ export default function ExecutionOverview() {
     try {
       const data = await fetchBotTelemetry(profileId);
       if (run !== sequence.current) return;
-      setStatus(data.status); setControls(data.controls); setTrades(data.trades); setTradesSource(data.trades_source);
-      setAccount(data.account); setRequested(data.master_requested); setValidationLock(data.validation_lock !== false); setError("");
+      setStatus(data.status); setConfiguredRules(data.configured_rules_count??null); setControls(data.controls); setTrades(data.trades); setTradesSource(data.trades_source);
+      setAccount(data.account); setRevision(data.runtime_revision??0); setRequested(data.master_requested); setValidationLock(data.validation_lock !== false); setError("");
     } catch (e) {
       if (run !== sequence.current) return;
       setError(e instanceof Error ? e.message : "Telemetry unavailable");
-      setStatus(null); setControls([]); setTrades([]); setValidationLock(true);
+      setStatus(null); setConfiguredRules(null); setControls([]); setTrades([]); setValidationLock(true);
     } finally { if (run === sequence.current) setLoading(false); }
   }, [profileId]);
 
@@ -59,7 +61,7 @@ export default function ExecutionOverview() {
   const releaseEligible = !validationLock && isReleaseEligible(account);
   const gate = (fresh && (status?.gate_state === "DAILY_LOSS_HALT" || status?.gate_state === "MAX_DD_HALT") ? status.gate_state : validationLock && fresh ? "PAUSED" : reportedGate(status, account, requested, now)) as GateState;
   const meta = gateMeta[gate] ?? gateMeta.PAUSED;
-  const canArm = Boolean(account && releaseEligible && fresh && !error && !loading);
+  const canArm = Boolean(account && releaseEligible && fresh && !error && !loading && account.category==="PERSONAL_DEMO");
   const metricsNote = status ? fresh ? "Latest bridge report" : "Last report · stale" : "Awaiting MT5 report";
 
   async function command(halt = false) {
@@ -67,7 +69,9 @@ export default function ExecutionOverview() {
     const next = halt ? false : !requested;
     setBusy(true); setNotice(""); setError(""); ++sequence.current;
     try {
-      if (halt) await triggerEmergencyStop(profileId);
+      if(account.v3_runtime){
+        await secureFetch("/api/runtime-v3",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile_id:profileId,revision,action:next?"arm":"disarm"})});
+      } else if (halt) await triggerEmergencyStop(profileId);
       else await updateMasterAlgoEnabled(next, profileId);
       setRequested(next); setConfirmHalt(false);
       setNotice(next ? "Arm request saved. Waiting for MT5 confirmation." : "Master pause saved for this account. Broker positions are not confirmed closed.");
@@ -92,8 +96,8 @@ export default function ExecutionOverview() {
     </div>
     <div className="au-grid-hero">
       <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className="au-gate" actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
-        <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Development lock" : meta.title}</div>
-        <p className="au-gate-description">{validationLock ? "New entries locked: demo scope or bridge readiness unavailable. Unknown exposure, risk halt, news or stale feed may temporarily block entries." : !releaseEligible ? "Execution release is locked for this profile. Only an authorized personal demo profile may become eligible." : meta.text}</p>
+        <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Execution locked" : meta.title}</div>
+        <p className="au-gate-description">{validationLock ? "Execution is not configured. Monitoring remains available." : !releaseEligible ? "Execution release is locked for this profile. Review the execution settings for this account." : meta.text}</p>
         <dl className="au-grid-2" style={{ marginTop: 18, gap: 9 }}>
           <div className="au-info-box"><dt className="au-muted">Master command</dt><dd>{account ? requested ? "Arm requested" : "Pause requested" : "—"}</dd></div>
           <div className="au-info-box"><dt className="au-muted">Bridge gate</dt><dd>{status ? meta.title : "Awaiting heartbeat"}</dd></div>
@@ -115,9 +119,9 @@ export default function ExecutionOverview() {
           <div className="au-detail-row"><dt>Drawdown · reported</dt><dd className={status && status.drawdown_pct > 0 ? "au-negative" : ""}>{status ? number(status.drawdown_pct) + "%" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Daily loss limit · stored</dt><dd>{account ? number(account.daily_loss_pct) + "%" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Reported spread {status?.symbol ? "· " + status.symbol : ""}</dt><dd>{status?.spread_points != null && status.spread_points>=0 ? number(status.spread_points, 0) + " pts" : "—"}</dd></div>
-          <div className="au-detail-row"><dt>Strategies enabled</dt><dd>{controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length : "—"}</dd></div>
+          <div className="au-detail-row"><dt>Enabled market-strategy rules</dt><dd>{configuredRules!==null?configuredRules:controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length : "—"}</dd></div>
         </dl>
-        <p className="au-small au-muted" style={{ marginTop: 10 }}>Stored risk settings are not yet validated as engine-enforced limits.</p>
+        <p className="au-small au-muted" style={{ marginTop: 10 }}>Review the configured limits and broker validation in Accounts & risk.</p>
       </Panel>
     </div>
     <LiveSetupRadarPanel profileId={profileId} />
@@ -133,3 +137,4 @@ export default function ExecutionOverview() {
     {status && <p className="au-row au-small au-muted"><Clock3 size={14} />Last reported: {formatUtc(status.last_heartbeat_utc)}</p>}
   </div>;
 }
+

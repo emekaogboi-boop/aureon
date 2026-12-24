@@ -2,52 +2,48 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Radio, ArrowUpRight } from "lucide-react";
-import { type StrategyControlRow, type TradeJournalRow, fetchBotTelemetry, updateStrategyEnabled, selectedProfileId } from "@/src/lib/supabase";
-import StrategyControlsPanel from "@/src/components/StrategyControlsPanel";
+import { ArrowUpRight, Radio, Settings2 } from "lucide-react";
+import { type TradeJournalRow, fetchBotTelemetry, selectedProfileId, profileQuery, secureFetch } from "@/src/lib/supabase";
+import { markets, strategyKeys, validateMarketRules, type MarketRules } from "@/src/lib/strategy-settings";
 import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
-import { ErrorBanner, PageHeader, RefreshButton, Tag } from "@/src/components/ui";
+import { Empty, ErrorBanner, PageHeader, Panel, RefreshButton, Tag } from "@/src/components/ui";
+
+const labels={fvg:"Fair value gap",break_retest:"Break & retest",orb:"Opening range breakout",breaker:"Breaker block"};
 
 export default function CommandCenterPage() {
-  const [controls, setControls] = useState<StrategyControlRow[]>([]);
-  const [trades, setTrades] = useState<TradeJournalRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [label, setLabel] = useState("");
-  const sequence = useRef(0);
-  const profile = selectedProfileId();
-  const refresh = useCallback(async () => {
-    const run = ++sequence.current; setLoading(true);
+  const [rules,setRules]=useState<MarketRules|null>(null);
+  const [trades,setTrades]=useState<TradeJournalRow[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [label,setLabel]=useState("");
+  const sequence=useRef(0);
+  const profile=selectedProfileId();
+  const refresh=useCallback(async()=>{
+    const run=++sequence.current; setLoading(true);
     try {
-      const data = await fetchBotTelemetry(profile);
-      if (run !== sequence.current) return;
-      setControls(data.controls); setTrades(data.trades); setLabel(data.account.label); setError("");
-    } catch (e) {
-      if (run !== sequence.current) return;
-      setError(e instanceof Error ? e.message : "Telemetry unavailable"); setControls([]); setTrades([]);
-    } finally { if (run === sequence.current) setLoading(false); }
-  }, [profile]);
-  useEffect(() => { refresh(); const timer = setInterval(refresh, 15000); return () => { ++sequence.current; clearInterval(timer); }; }, [refresh]);
-  async function toggle(row: StrategyControlRow) {
-    if (busyId || row.profile_id !== profile) return;
-    setBusyId(row.strategy_id); setNotice(""); setError(""); ++sequence.current;
-    try {
-      await updateStrategyEnabled(row.strategy_id, !row.enabled, profile);
-      setNotice("Strategy command saved for this account. Order readiness remains subject to the execution gate.");
-      await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Strategy command not confirmed"); }
-    finally { setBusyId(null); }
-  }
+      const [data,runtime]=await Promise.all([fetchBotTelemetry(profile),secureFetch("/api/runtime-v3"+profileQuery(profile))]);
+      if(run!==sequence.current)return;
+      const saved=runtime.runtime?.config?.market_rules;
+      setRules(validateMarketRules(saved)?saved:null);
+      setTrades(data.trades);setLabel(data.account.label);setError("");
+    } catch(e) {
+      if(run!==sequence.current)return;
+      setRules(null);setTrades([]);setError(e instanceof Error?e.message:"Settings unavailable");
+    } finally {if(run===sequence.current)setLoading(false);}
+  },[profile]);
+  useEffect(()=>{refresh();const timer=setInterval(refresh,15000);return()=>{++sequence.current;clearInterval(timer);};},[refresh]);
+  const enabled=rules?markets.reduce((n,m)=>n+strategyKeys.filter(s=>rules[m][s].enabled).length,0):null;
   return <div className="au-page">
-    <PageHeader title="Strategies & instruments" description={label ? "Selected account · " + label : "Selected account strategy commands"} actions={<>
-      <Tag tone="blue">{controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length + " enabled" : "Awaiting controls"}</Tag>
-      <Link href="/bot" className="au-btn"><Radio size={15} />Radar <ArrowUpRight size={13} /></Link><RefreshButton loading={loading} action={refresh} />
-    </>} />
-    <ErrorBanner message={error} />
-    {notice && <div role="status" className="au-notice">{notice}</div>}
-    <StrategyControlsPanel controls={controls} trades={trades} busyId={busyId} onToggleStrategy={toggle} />
-    <NewsAndInstrumentsPanel trades={trades} />
+    <PageHeader title="Strategies & instruments" description={label?"Selected account · "+label:"Selected account market rules"} actions={<>
+      <Tag tone="blue">{enabled!==null?enabled+" enabled rules":"Settings not saved"}</Tag>
+      <Link href="/settings" className="au-btn au-btn-primary"><Settings2 size={15}/>Edit execution settings</Link>
+      <Link href="/bot" className="au-btn"><Radio size={15}/>Radar <ArrowUpRight size={13}/></Link>
+      <RefreshButton loading={loading} action={refresh}/>
+    </>}/>
+    <ErrorBanner message={error}/>
+    {rules?<div className="au-grid-2">{markets.map(m=><Panel key={m} title={m}>
+      <dl className="au-detail-list">{strategyKeys.map(s=><div key={s} className="au-detail-row"><dt>{labels[s]}</dt><dd><Tag tone={rules[m][s].enabled?"good":"neutral"}>{rules[m][s].enabled?"Enabled":"Off"}</Tag></dd></div>)}</dl>
+    </Panel>)}</div>:<Panel title="Market rules"><Empty title={loading?"Loading settings":"No saved market rules"} description="Save the account’s execution settings before enabling trading."/><Link href="/settings" className="au-btn">Open execution settings</Link></Panel>}
+    <NewsAndInstrumentsPanel trades={trades}/>
   </div>;
 }

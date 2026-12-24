@@ -18,8 +18,8 @@ const links = [
   { name: "Accounts & risk", href: "/settings", icon: Settings2 },
 ];
 const categories: Record<AccountProfile["category"], string> = {
-  PERSONAL_DEMO: "Personal demo", PERSONAL_LIVE: "Personal live · locked",
-  PROP_EVALUATION: "Prop evaluation · locked", PROP_FUNDED: "Prop funded · locked",
+  PERSONAL_DEMO: "Personal practice", PERSONAL_LIVE: "Personal live",
+  PROP_EVALUATION: "Prop evaluation", PROP_FUNDED: "Prop funded",
 };
 
 export default function Navigation({ profiles, selected, onSelect, onSignOut, error, children }: {
@@ -43,7 +43,7 @@ export default function Navigation({ profiles, selected, onSelect, onSignOut, er
     <aside className="au-sidebar">
       <Link className="au-brand" href="/bot" aria-label="Aureon home"><AureonLogo className="au-brand-icon" /><span className="au-wordmark">AUREON</span></Link>
       <nav className="au-nav" aria-label="Main navigation">{navItems()}</nav>
-      <div className="au-sidebar-foot"><div className="au-sandbox"><Lock size={16} /><span>Demo-only development</span></div></div>
+      <div className="au-sidebar-foot"><div className="au-sandbox"><Lock size={16} /><span>Secure workspace</span></div></div>
     </aside>
     <div className="au-workspace">
       <header className="au-topbar">
@@ -73,3 +73,4 @@ export default function Navigation({ profiles, selected, onSelect, onSignOut, er
     </div>
   </div>;
 }
+

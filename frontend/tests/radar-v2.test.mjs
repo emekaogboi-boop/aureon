@@ -114,3 +114,13 @@ test("v6 permits concurrent portfolio radar and requires exposure plus execution
   s.evidence.gates.criteria.find(c=>c.id==="portfolio_exposure").id="account_slot";
   assert.equal(validRadar(s),false);
 });
+
+test("Aureon 3.01 schema 4 is distinct from legacy supervised pilot schema 4",()=>{
+  const s={...snapshot,schema_version:4,profile_id:"practice",execution_status:"Paused",
+    mtf_fvg:{status:"Waiting",timeframe:"M15",overlap_count:0},
+    orb:{status:"Waiting",enabled:true}};
+  delete s.evidence;
+  assert.equal(validRadar(s),true);
+  assert.equal(validRadar({...s,orb:undefined}),false);
+  assert.equal(radarFresh(s,(observed+36)*1000),false);
+});

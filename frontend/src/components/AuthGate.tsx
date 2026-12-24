@@ -85,9 +85,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     <div className="au-signin">
       <div className="au-signin-brand">
         <div className="au-row"><AureonLogo className="au-brand-icon" /><span className="au-wordmark">AUREON</span></div>
-        <h1>Demo trading workspace</h1>
-        <p>Authorized accounts only. Monitor setups, account data and trade decisions without enabling live or prop execution.</p>
-        <div className="au-sandbox"><Lock size={16} />Demo-only development</div>
+        <h1>Trading workspace</h1>
+        <p>Authorized accounts only. Monitor setups, account data and trade decisions with account-specific execution controls.</p>
+        <div className="au-sandbox"><Lock size={16} />Authorized accounts only</div>
       </div>
       <div className="au-signin-main">
         <div className="au-signin-theme"><ThemeToggle /></div>
@@ -107,3 +107,4 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setSelected(id);
   }}>{children}</Navigation>;
 }
+

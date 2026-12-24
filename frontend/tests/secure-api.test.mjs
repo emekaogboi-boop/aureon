@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { sessionGET, sessionPOST, sessionDELETE, telemetryGET, commandPATCH, radarGET, newsGET, profilesPOST, autopsyGET, journalGET } from "../src/lib/secure-api.mjs";
+import { sessionGET, sessionPOST, sessionDELETE, telemetryGET, commandPATCH, radarGET, newsGET, profilesPOST, autopsyGET, journalGET, runtimeGET, runtimePOST } from "../src/lib/secure-api.mjs";
 
 const root = "https://aureon.test";
 const token = "aaa.bbb.ccc";
@@ -27,6 +27,7 @@ function mock(overrides = {}) {
     if (u.pathname === "/auth/v1/user") return reply({ id: owner });
     assert.equal(options.headers.Authorization, "Bearer " + token);
     const table = u.pathname.split("/").at(-1);
+    if (u.pathname==="/rest/v1/rpc/aureon_v3_runtime_command") return reply({profile_id:"demo-a",revision:2,armed:false});
     if (table === "aureon_accounts") return reply(overrides.accounts ?? [profile]);
     if (table === "aureon_save_risk_config") return reply(overrides[table] ?? {profile_id:"demo-a",revision:1});
     assert.equal(u.searchParams.get("profile_id"), "eq." + (overrides.accounts?.[0]?.id ?? "demo-a"));
@@ -162,6 +163,25 @@ test("journal does not query live or prop broker records",async()=>{
   assert.equal(calls.filter(c=>c.u.pathname.includes("aureon_journal")).length,0);
 });
 
+
+
+test("V3 runtime routes reject anonymous, foreign-owner and cross-origin requests", async()=>{
+  const calls=mock();
+  assert.equal((await runtimeGET(request("/api/runtime-v3?profile_id=demo-a","GET",undefined,false))).status,401);
+  assert.equal((await runtimeGET(request("/api/runtime-v3?profile_id=demo-b"))).status,404);
+  assert.equal((await runtimePOST(request("/api/runtime-v3","POST",{profile_id:"demo-a",revision:1,action:"disarm"},true,"https://foreign.test"))).status,403);
+  assert.equal(calls.filter(c=>c.u.pathname.includes("/rpc/")).length,0);
+});
+test("V3 API refuses incomplete configuration and forwards scoped disarm only",async()=>{
+  const calls=mock();
+  assert.equal((await runtimePOST(request("/api/runtime-v3","POST",{profile_id:"demo-a",revision:1,action:"save",config:{risk_pct:1}}))).status,400);
+  assert.equal(calls.filter(c=>c.u.pathname.includes("/rpc/")).length,0);
+  const resp=await runtimePOST(request("/api/runtime-v3","POST",{profile_id:"demo-a",revision:1,action:"disarm"}));
+  assert.equal(resp.status,200);
+  const rpc=calls.find(c=>c.u.pathname.includes("/rpc/"));
+  assert.deepEqual(JSON.parse(rpc.options.body),{p_profile:"demo-a",p_revision:1,p_action:"disarm",p_config:null,p_phrase:""});
+});
+
 const riskProfile={...profile,risk_config_revision:0};
 const riskInput={action:"risk_config",profile_id:"demo-a",revision:0,risk_pct:1,daily_loss_pct:10,
   strategies:["STRAT_01_LIQUIDITY_CHOCH_FVG","STRAT_02_BREAK_RETEST","STRAT_03_BREAKER_BLOCK"].map(strategy_id=>({strategy_id,risk_per_trade_pct:1,daily_loss_pct:10}))};
@@ -195,7 +215,7 @@ test("risk save rejects armed, foreign and unmigrated profiles",async()=>{
   }
 });
 
-test("only fresh matching bridge readiness permits the continuous demo master request", async () => {
+test("legacy master cannot arm even with a fresh pilot heartbeat", async () => {
   const id = "local-validation-261";
   const pilot = {...profile,id,entry_release_enabled:true};
   const row = {profile_id:id,kind:"VERIFICATION",updated_at_utc:new Date().toISOString(),
@@ -209,10 +229,17 @@ test("only fresh matching bridge readiness permits the continuous demo master re
     assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
   }
   mock({accounts:[pilot],aureon_profile_state:[row],aureon_account_commands:commands});
-  assert.equal((await arm()).status,200);
+  assert.equal((await arm()).status,403);
   for (const a of [{...pilot,entry_release_enabled:false},{...pilot,category:"PERSONAL_LIVE"},{...pilot,category:"PROP_EVALUATION"}]) {
     const calls=mock({accounts:[a],aureon_profile_state:[row],aureon_account_commands:commands});
     assert.equal((await arm()).status,403);
     assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
   }
+});
+
+test("V3 profile rejects competing legacy strategy and risk edits before writing",async()=>{
+  const calls=mock({accounts:[riskProfile],aureon_v3_runtime:[{profile_id:"demo-a",config:{},revision:1,armed:false}]});
+  assert.equal((await commandPATCH(request("/api","PATCH",riskInput))).status,409);
+  assert.equal((await commandPATCH(request("/api","PATCH",{profile_id:"demo-a",action:"strategy",strategy_id:"STRAT_01_LIQUIDITY_CHOCH_FVG",enabled:true}))).status,409);
+  assert.equal(calls.filter(c=>c.options.method==="PATCH"||c.u.pathname.includes("/rpc/")).length,0);
 });

@@ -299,3 +299,5 @@ svg { flex-shrink: 0; }
 .au-research-progress>div {height:100%;background:var(--accent-strong);transition:width .15s;}
 .au-research-list {display:grid;gap:7px;font-size:12px;margin:12px 0;padding-left:18px;list-style:disc;color:var(--muted);}
 @media(max-width:760px){.au-research-hero{grid-template-columns:1fr;padding:18px;}}
+
+:root{--font-geist-sans:system-ui,sans-serif;--font-geist-mono:ui-monospace,monospace;}

@@ -46,10 +46,11 @@ export function resultClass(value: unknown) {
 }
 export function strategyName(value: string) {
   const id = value.split("@")[0];
-  return id.includes("STRAT_01") ? "Liquidity + FVG" : id.includes("STRAT_02") ? "Break & retest" : id.includes("STRAT_03") ? "Breaker block" : id;
+  return id.includes("STRAT_01") ? "Multi-timeframe FVG" : id.includes("STRAT_02") ? "Break & retest" : id.includes("STRAT_03") ? "Breaker block" : id.includes("STRAT_04") ? "Opening range breakout" : id;
 }
 export function formatUtc(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
+
