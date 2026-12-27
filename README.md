@@ -1,162 +1,34 @@
-# Aureon: Commercial-Grade Algorithmic Trading & Intelligence Engine
+# Aureon
 
-A production-ready, deterministic multi-timeframe Fair Value Gap (FVG) strategy engine for XAUUSD (Gold) built with rigorous quant safety gates, zero look-ahead bias, and strict BID/ASK execution physics.
+Aureon is a research dashboard for MetaTrader 5. It answers two separate questions. What has the strategy detected, and what is the system allowed to do?
 
-## Overview
+**Next.js · TypeScript · Python · MQL5 · Supabase / PostgreSQL**
 
-**Aureon** combines professional-grade risk management, deterministic backtesting, and live trading execution into a unified platform. The system enforces a Two-Key Safety Gate for LIVE trading and operates in DEMO/BACKTEST/LIVE modes.
+**[Explore the current research build](https://github.com/emekaogboi-boop/aureon/tree/aureon-upgrade)** · [Dashboard source](https://github.com/emekaogboi-boop/aureon/tree/aureon-upgrade/frontend) · [Validation notes](https://github.com/emekaogboi-boop/aureon/blob/aureon-upgrade/docs/PHASE_8_CONTINUATION_RESEARCH.md)
 
-### Key Features
+The default branch contains the earlier implementation. The dashboard below comes from `aureon-upgrade`, where execution is locked for research. Account values and trades in the preview are fictional.
 
-- Multi-Timeframe FVG Strategy: Bias (M15) -> Setup (M5) -> Refinement (M1)
-- Deterministic Backtesting: Closed-bar indexing only; zero look-ahead bias guaranteed
-- Strict BID/ASK Separation: Ask price for BULLISH, Bid price for BEARISH entries
-- UTC Timestamps Everywhere: All calculations and storage use timezone-aware UTC
-- Two-Key Live Execution Gate: `allow_live_trading: true` AND `AUREON_CONFIRM_LIVE=I_ACCEPT_LIVE_RISK`
-- Commercial Risk Architecture: Per-trade limits, daily loss caps, drawdown circuit breaker
+## Dashboard walkthrough
 
-## Safety Gates: Two-Key Live Execution
+![Aureon research dashboard showing the execution lock, risk snapshot, strategy checks and journal](https://raw.githubusercontent.com/emekaogboi-boop/aureon/5b0e09300779a83a880092e052b1ba2b351c42dc/docs/aureon-dashboard.jpg)
 
-BOTH keys required for LIVE trading:
+The radar shows a potential setup while the news feed is stale. The execution panel stays locked. Keeping those states separate lets a reviewer investigate a signal without authorizing an order.
 
-1. Config Key: `allow_live_trading: true`
-2. Environment Key: `AUREON_CONFIRM_LIVE=I_ACCEPT_LIVE_RISK`
+- **Observe** · [Setup radar](https://github.com/emekaogboi-boop/aureon/blob/aureon-upgrade/docs/PHASE_4_RADAR.md) shows the latest conditions reported by the terminal.
+- **Review** · [Journal design](https://github.com/emekaogboi-boop/aureon/blob/aureon-upgrade/docs/PHASE_6_INTELLIGENT_JOURNAL.md) explains how verified account records are separated from historical imports.
+- **Replay** · [Historical research](https://github.com/emekaogboi-boop/aureon/blob/aureon-upgrade/docs/PHASE_7_HISTORICAL_RESEARCH.md) documents tick archives and replay inputs.
 
-```bash
-export AUREON_CONFIRM_LIVE=I_ACCEPT_LIVE_RISK
-export AUREON_EXECUTION_MODE=LIVE
-export AUREON_ALLOW_LIVE_TRADING=true
-```
+## View the interface locally
 
-Verify with:
-```bash
-curl http://localhost:8000/api/health
-# "two_key_live_gate": "UNLOCKED"
-```
-
-## Strategy Rules
-
-### Entry Rules
-- FVG touched within session (07:00-17:00 UTC)
-- Spread <= 35 pts (XAUUSD)
-- Entry @ Ask (BULLISH) or Bid (BEARISH)
-- M15 bias must match FVG direction
-- Max 1 open position, 5 trades/day
-
-### Exit Rules
-- Take Profit: Risk/Reward = 2.0
-- Stop Loss: 2 pts from FVG
-- End of Day: Session close
-- Drawdown Circuit: Auto-close if max drawdown exceeded
-
-## Local Setup
-
-### Backend (Python 3.11+)
-
-```bash
+```sh
+git clone --branch aureon-upgrade --single-branch https://github.com/emekaogboi-boop/aureon.git
 cd aureon
-python -m venv .venv
-source .venv/bin/activate
-pip install -r backend/requirements.txt
-
-# Run server
-cd backend
-python -m uvicorn app.api.main:app --reload --port 8000
-
-# Run tests
-pytest -v  # 32 passed in 7.32s
 ```
 
-### Frontend (Node.js 20+)
+Open `frontend/tests/theme-fixture.html` in a browser to explore the static layout without credentials or a trading terminal. For the application setup and frontend checks, see the [research branch README](https://github.com/emekaogboi-boop/aureon/tree/aureon-upgrade#frontend-development).
 
-```bash
-cd frontend
-npm install
-npm run dev  # http://localhost:3000
-npm run build  # Zero TypeScript errors
-```
+## Earlier implementation
 
-## API Reference
+The [original dashboard](frontend/app/bot/page.tsx) reads [telemetry](frontend/src/lib/supabase.ts) and displays [strategy conditions](frontend/src/components/LiveSetupRadarPanel.tsx). Its configuration and execution paths differ from the research branch. For the original API examples and strategy notes, consult the [archived documentation](https://github.com/emekaogboi-boop/aureon/blob/739b246ff5afea81e69eff4573d51f0d6beafe88/README.md). Those historical examples are not release instructions.
 
-### Health
-```bash
-GET /api/health
-```
-
-### Configuration
-```bash
-GET /api/config
-PATCH /api/config
-{
-  "execution_mode": "DEMO" | "BACKTEST" | "LIVE",
-  "allow_live_trading": false | true,
-  "risk_per_trade_pct": 0.25,
-  "max_spread_points": 35,
-  "max_drawdown_pct": 5.0
-}
-```
-
-### Trades & Autopsy
-```bash
-GET /api/trades?limit=50
-GET /api/autopsy?export=csv
-POST /api/backtest/run
-```
-
-## Code Quality Standards
-
-### Type Safety
-- Python: Type hints on all functions; Pydantic v2 validation
-- TypeScript: Strict mode; zero `any` types
-- MQL5: Modular `.mqh` headers with explicit types
-
-### UTC Timestamps
-All datetime objects must be timezone-aware UTC:
-- Python: `datetime(..., tzinfo=timezone.utc)`
-- TypeScript: ISO-8601 with `Z` suffix
-- MQL5: Converted at serialization
-
-### Look-Ahead Bias Prevention
-- Candles processed only when closed (indices i-3, i-2, i-1)
-- Current candle (i=0) never evaluated until closed
-- Swing detection confirms points only after `swing_right` bars
-- Backtest loop processes M1 ticks in strict chronological order
-
-### BID/ASK Separation
-- BULLISH FVG -> Entry @ Ask
-- BEARISH FVG -> Entry @ Bid
-
-## Testing
-
-```bash
-# Backend (32 tests, 100% passing)
-cd aureon
-pytest backend/tests/ -v
-
-# Frontend
-cd frontend
-npm run build  # Zero TypeScript errors
-```
-
-## Performance
-
-| Component | Time | Status |
-|-----------|------|--------|
-| Backend pytest | 7.32s | PASS |
-| Frontend build | 2.4s | PASS |
-| Backtest (1Y XAUUSD) | ~500ms | PASS |
-
-## Deployment
-
-### Docker
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY backend/requirements.txt .
-RUN pip install -r requirements.txt
-CMD ["uvicorn", "app.api.main:app", "--host", "0.0.0.0"]
-```
-
----
-
-**Version 1.0.0 | Commercial Grade | 2026-12-18**
+Aureon is a development project. The screenshot illustrates interface behaviour and makes no claim about returns or readiness for live execution.
