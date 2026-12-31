@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Play, Download, FlaskConical } from "lucide-react";
-import { activeStatuses, backtestDefaults, validateBacktestParameters, exportFiles,
+import { activeStatuses, backtestDefaults, fibDefaults, fibEngine, validateBacktestParameters, exportFiles,
   type BacktestParameters, type BacktestJob, type BacktestOverview, type BacktestResult, type BacktestTrade, type BacktestPeriod } from "@/src/lib/backtesting.mjs";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve from "@/src/components/EquityCurve";
@@ -11,6 +11,9 @@ type Detail = { job: BacktestJob; result: BacktestResult | null };
 type TradePage = { page: number; page_size: number; total: number; trades: BacktestTrade[] };
 const endpoint = "/api/backtests";
 const money = (v: unknown) => v == null ? "—" : "$" + number(v);
+const clock = (minute: number | undefined) => minute == null || !Number.isFinite(minute) ? "" : String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+const minutes = (value:string) => value ? Number(value.slice(0,2))*60+Number(value.slice(3,5)) : NaN;
+const runLabel = (p: BacktestParameters) => p.strategy === "orb_fib" ? p.orb_minutes+"m · Fib "+p.method : p.orb_minutes+"m · ORB "+p.method;
 const pct = (v: unknown) => v == null ? "—" : number(v) + "%";
 const message = (e: unknown) => e instanceof Error ? e.message : "Research service unavailable";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -104,12 +107,20 @@ export default function BacktestQueue() {
   function change<K extends keyof BacktestParameters>(key:K,value:BacktestParameters[K]){
     initialized.current=true;setForm(old=>({...old,[key]:value}));
   }
+  function chooseStrategy(value:string) {
+    initialized.current=true;
+    setForm(old => {
+      const {strategy,confirmation_minutes,fib_percent,stop_buffer_points,entry_cutoff,session_exit,...common}=old;
+      return value==="orb_fib" ? {...common,...fibDefaults} : {...common,orb_minutes:5,method:"A",reward_risk:1};
+    });
+  }
   async function submit(e:FormEvent){
     e.preventDefault();if(action.current)return;
     const checked=validateBacktestParameters(form);
     if(!checked.ok){setActionError(checked.error);return;}
     const worker=history?.overview.worker;
     if(!worker?.online || !worker.coverage_start || !worker.coverage_end){setActionError("Research worker unavailable");return;}
+    if(form.strategy==="orb_fib" && worker.engine!==fibEngine){setActionError("Install and start the Fibonacci worker upgrade first");return;}
     if(form.start_date<worker.coverage_start||form.end_date>worker.coverage_end){setActionError("Select dates within the audited coverage");return;}
     action.current=true;setBusy(true);setActionError("");
     try {const value=await request<{job:BacktestJob}>(endpoint,write("POST",checked.value));select(value.job);}
@@ -142,6 +153,8 @@ export default function BacktestQueue() {
   }
   const info=history?.overview;
   const allowed=!!info?.worker.online&&!!info.worker.coverage_start&&!!info.worker.coverage_end&&info.usage.active<info.limits.max_active&&info.usage.saved<info.limits.max_saved&&info.usage.submissions_last_hour<info.limits.max_submissions_per_hour;
+  const isFib=form.strategy==="orb_fib";
+  const fibReady=info?.worker.engine===fibEngine;
   const metrics=result?.summary.metrics;
   const curve=result?.equity_curve.map(r=>({timestamp:r.session,equity:r.equity,drawdown:r.drawdown_percent}))??[];
   const ledger=tradePage?.page===page?tradePage:null;
@@ -154,27 +167,36 @@ export default function BacktestQueue() {
         {info?.worker.coverage_start&&<p className="au-small au-muted">Audited coverage: {info.worker.coverage_start} – {info.worker.coverage_end}</p>}
         <form className="au-stack" onSubmit={submit}>
           <div className="au-form-grid">
+            <label className="au-field">Strategy<select className="au-input" value={form.strategy??"orb"} onChange={e=>chooseStrategy(e.target.value)}><option value="orb">Standard ORB</option><option value="orb_fib">ORB Fibonacci Pullback</option></select></label>
             <label className="au-field">Start date<input className="au-input" type="date" required value={form.start_date} min={info?.worker.coverage_start??undefined} max={info?.worker.coverage_end??undefined} onChange={e=>change("start_date",e.target.value)}/></label>
             <label className="au-field">End date<input className="au-input" type="date" required value={form.end_date} min={form.start_date||undefined} max={info?.worker.coverage_end??undefined} onChange={e=>change("end_date",e.target.value)}/></label>
             <label className="au-field">Dataset<select className="au-input" value={form.dataset} onChange={e=>change("dataset",e.target.value as BacktestParameters["dataset"])}><option value="strict">Strict · primary</option><option value="full">Full eligible</option></select></label>
             <label className="au-field">Opening range<select className="au-input" value={form.orb_minutes} onChange={e=>change("orb_minutes",Number(e.target.value) as BacktestParameters["orb_minutes"])}>{[5,15,30].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
-            <label className="au-field">Entry method<select className="au-input" value={form.method} onChange={e=>change("method",e.target.value as BacktestParameters["method"])}><option value="A">A · stop entry</option><option value="B">B · candle-close confirmation</option></select></label>
+            <label className="au-field">{isFib?"Target version":"Entry method"}<select className="au-input" value={form.method} onChange={e=>change("method",e.target.value as BacktestParameters["method"])}><option value="A">{isFib?"A · impulse swing":"A · stop entry"}</option><option value="B">{isFib?"B · reward / risk":"B · candle-close confirmation"}</option></select></label>
             <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option></select></label>
+            {isFib&&<>
+              <label className="au-field">Confirmation timeframe<select className="au-input" value={form.confirmation_minutes} onChange={e=>change("confirmation_minutes",Number(e.target.value))}>{[1,5,15].map(n=><option key={n} value={n} disabled={form.orb_minutes%n!==0}>{n} minutes</option>)}</select></label>
+              <label className="au-field">Fibonacci retracement (%)<input className="au-input" type="number" required min={0.01} max={99.99} step="any" value={Number.isFinite(form.fib_percent)?form.fib_percent:""} onChange={e=>change("fib_percent",e.target.value===""?NaN:Number(e.target.value))}/></label>
+              <label className="au-field">Stop buffer (points)<input className="au-input" type="number" required min={0.25} max={1000} step={0.25} value={Number.isFinite(form.stop_buffer_points)?form.stop_buffer_points:""} onChange={e=>change("stop_buffer_points",e.target.value===""?NaN:Number(e.target.value))}/></label>
+              <label className="au-field">Entry cutoff (NY)<input className="au-input" type="time" required value={clock(form.entry_cutoff)} onChange={e=>change("entry_cutoff",minutes(e.target.value))}/></label>
+              <label className="au-field">Session exit (NY)<input className="au-input" type="time" required max="15:50" value={clock(form.session_exit)} onChange={e=>change("session_exit",minutes(e.target.value))}/></label>
+            </>}
             {([
               ["starting_balance","Starting balance ($)",0.01,1e12,"any"],["risk_percent","Risk (%)",0.001,100,"any"],["reward_risk","Reward / risk",0.001,100,"any"],["commission_percent","Commission (%) per side",0,100,"any"],["slippage_points","Slippage points per side",0,1000,0.25]
-            ] as const).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
+            ] as const).filter(([key])=>!(isFib&&form.method==="A"&&key==="reward_risk")).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
           </div>
-          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy}><Play size={16}/>Run backtest</button>
+          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy||(isFib&&!fibReady)}><Play size={16}/>Run backtest</button>
+          {isFib&&!fibReady&&<p className="au-small au-muted">Fibonacci worker upgrade required before running this strategy.</p>}
           {info&&<p className="au-small au-muted">{info.usage.active}/{info.limits.max_active} active · {info.usage.submissions_last_hour}/{info.limits.max_submissions_per_hour} hourly · {info.usage.saved}/{info.limits.max_saved} saved</p>}
         </form>
       </Panel>
       <Panel title="Saved simulations" description="Your runs only. Select one to restore its settings and results.">
-        {history?.jobs.length?<div className="au-table-wrap" style={{maxHeight:500,overflow:"auto"}}><table className="au-table"><thead><tr><th>Run</th><th>Status</th><th></th></tr></thead><tbody>{history.jobs.map(run=><tr key={run.id}><td><strong>{run.parameters.orb_minutes}m · Method {run.parameters.method}</strong><br/><small>{run.parameters.start_date} – {run.parameters.end_date}</small></td><td><Tag tone={run.status==="COMPLETED"?"good":"neutral"}>{run.status.replaceAll("_"," ")}</Tag></td><td><button disabled={busy} className="au-btn" aria-pressed={selected===run.id} onClick={()=>select(run)}>View</button></td></tr>)}</tbody></table></div>:<Empty title={history?"No saved backtests":"Research queue unavailable"}/>}
+        {history?.jobs.length?<div className="au-table-wrap" style={{maxHeight:500,overflow:"auto"}}><table className="au-table"><thead><tr><th>Run</th><th>Status</th><th></th></tr></thead><tbody>{history.jobs.map(run=><tr key={run.id}><td><strong>{runLabel(run.parameters)}</strong><br/><small>{run.parameters.start_date} – {run.parameters.end_date}</small></td><td><Tag tone={run.status==="COMPLETED"?"good":"neutral"}>{run.status.replaceAll("_"," ")}</Tag></td><td><button disabled={busy} className="au-btn" aria-pressed={selected===run.id} onClick={()=>select(run)}>View</button></td></tr>)}</tbody></table></div>:<Empty title={history?"No saved backtests":"Research queue unavailable"}/>}
       </Panel>
     </div>
     <ErrorBanner message={detailError}/>
     {selected&&<Panel title="Selected run" description={selected.slice(0,8)} actions={job&&<div className="au-actions">{activeStatuses.includes(job.status)?<button disabled={busy||job.status==="CANCEL_REQUESTED"} className="au-btn" onClick={()=>mutate(job,false)}>Cancel</button>:<button disabled={busy} className="au-btn" onClick={()=>mutate(job,true)}>Delete run</button>}</div>}>
-      {!job?<Empty title="Loading selected simulation"/>:<><Tag tone={job.status==="COMPLETED"?"good":"neutral"}>{job.status.replaceAll("_"," ")}</Tag><p className="au-small au-muted">{job.parameters.start_date} to {job.parameters.end_date} · {job.parameters.orb_minutes} min · Method {job.parameters.method} · {job.parameters.sizing}</p>
+      {!job?<Empty title="Loading selected simulation"/>:<><Tag tone={job.status==="COMPLETED"?"good":"neutral"}>{job.status.replaceAll("_"," ")}</Tag><p className="au-small au-muted">{job.parameters.start_date} to {job.parameters.end_date} · {runLabel(job.parameters)} · {job.parameters.sizing}</p>
       {activeStatuses.includes(job.status)&&<div className="au-stack"><progress aria-label="Completed sessions" style={{width:"100%"}} max={job.progress_total||1} value={job.progress_total==null?undefined:job.progress_completed}/><p>{job.progress_total==null?"Waiting for audited data and worker":job.progress_completed+" / "+job.progress_total+" sessions"}</p></div>}
       <ErrorBanner message={job.error_message}/>{job.status==="COMPLETED"&&!result&&<Empty title="Completed result unavailable"/>}</>}
     </Panel>}
@@ -191,7 +213,7 @@ export default function BacktestQueue() {
         <ErrorBanner message={tradeError}/>{ledger?.trades.length?<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Session</th><th>Contract</th><th>Side</th><th>Entry</th><th>Exit</th><th>Quantity</th><th>Net P&L</th><th>Reason</th></tr></thead><tbody>{ledger.trades.map(t=><tr key={t.seq}><td>{t.session}</td><td>{t.symbol}</td><td>{t.side}</td><td>{number(t.entry_price)}</td><td>{number(t.exit_price)}</td><td>{number(t.quantity,3)}</td><td className={t.net_pnl<0?"au-negative":"au-positive"}>{signed(t.net_pnl)}</td><td>{t.exit_reason}</td></tr>)}</tbody></table></div>:<Empty title={ledger?"No trades on this page":"Loading trade history"}/>}
         <div className="au-actions"><button className="au-btn" disabled={!ledger||page===0} onClick={()=>{setTradePage(null);setPage(page-1);}}>Previous</button><span>Page {page+1}</span><button className="au-btn" disabled={!ledger||(page+1)*ledger.page_size>=ledger.total} onClick={()=>{setTradePage(null);setPage(page+1);}}>Next</button></div>
       </Panel>
-      <Panel title="Data provenance and limitations"><p>Recorded parameters: {result.summary.parameters.dataset} · {result.summary.parameters.sizing} · {result.summary.parameters.risk_percent}% risk</p>{result.summary.assumptions?.map(a=><p className="au-muted au-small" key={a}>{a}</p>)}{Object.entries(result.summary.dataset_provenance??{}).map(([k,v])=><p className="au-small au-wrap" key={k}>{k.replaceAll("_"," ")}: {v}</p>)}</Panel>
+      <Panel title="Data provenance and limitations"><p>Recorded parameters: {runLabel(result.summary.parameters)} · {result.summary.parameters.dataset} · {result.summary.parameters.sizing} · {result.summary.parameters.risk_percent}% risk</p>{result.summary.assumptions?.map(a=><p className="au-muted au-small" key={a}>{a}</p>)}{Object.entries(result.summary.dataset_provenance??{}).map(([k,v])=><p className="au-small au-wrap" key={k}>{k.replaceAll("_"," ")}: {v}</p>)}</Panel>
     </>}
   </div>;
 }
