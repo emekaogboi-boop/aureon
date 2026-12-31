@@ -1,4 +1,6 @@
 export type BacktestParameters = {
+  strategy?: "orb_fib"; confirmation_minutes?: number; fib_percent?: number;
+  stop_buffer_points?: number; entry_cutoff?: number; session_exit?: number;
   start_date: string; end_date: string; orb_minutes: 5 | 15 | 30; method: "A" | "B";
   starting_balance: number; risk_percent: number; reward_risk: number; commission_percent: number;
   slippage_points: number; sizing: "fractional" | "whole"; dataset: "strict" | "full";
@@ -13,7 +15,7 @@ export type BacktestJob = {
 export type BacktestOverview = {
   limits: { max_active: number; max_submissions_per_hour: number; max_saved: number; timeout_seconds: number };
   usage: { active: number; submissions_last_hour: number; saved: number };
-  worker: { online: boolean; coverage_start: string | null; coverage_end: string | null };
+  worker: { online: boolean; coverage_start: string | null; coverage_end: string | null; engine?: string | null };
 };
 export type BacktestMetrics = Record<string, number | string | null | unknown[]>;
 export type BacktestCurvePoint = { session: string; equity: number; drawdown_percent: number };
@@ -35,6 +37,8 @@ export type BacktestTrade = {
   entry_price: number; exit_price: number; stop: number; target: number; quantity: number; net_pnl: number;
   exit_reason: string;
 };
+export const fibEngine: string;
+export const fibDefaults: Readonly<Pick<BacktestParameters, "strategy" | "orb_minutes" | "method" | "reward_risk" | "confirmation_minutes" | "fib_percent" | "stop_buffer_points" | "entry_cutoff" | "session_exit">>;
 export const backtestDefaults: Readonly<BacktestParameters>;
 export const activeStatuses: readonly BacktestStatus[];
 export const exportFiles: readonly string[];
