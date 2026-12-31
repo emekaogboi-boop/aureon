@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { backtestsGET, backtestsPOST, backtestsDELETE, backtestCancelPOST, backtestTradesGET, backtestExportGET } from "../src/lib/backtest-api.mjs";
-import { validateBacktestParameters, toCsv } from "../src/lib/backtesting.mjs";
+import { validateBacktestParameters, toCsv, originalFibDefaults, fibDefaults } from "../src/lib/backtesting.mjs";
 
 const root = "https://aureon.test";
 const token = "aaa.bbb.ccc";
@@ -254,4 +254,16 @@ test("Fibonacci parameters validate and old ORB retains the exact legacy payload
     assert.equal(validateBacktestParameters({...fib,...invalid}).ok,false);
   }
   assert.deepEqual(validateBacktestParameters(params).value,params);
+});
+
+
+test("original EA profile uses fixed risk and separate session rules", () => {
+  const original={...params,...originalFibDefaults};
+  assert.deepEqual(validateBacktestParameters(original),{ok:true,value:original});
+  for (const malformed of [{...original,risk_usd:0},{...original,risk_percent:2},{...original,session_exit:961},{...original,entry_cutoff:960}]) {
+    assert.equal(validateBacktestParameters(malformed).ok,false);
+  }
+  assert.equal(validateBacktestParameters({...params,...fibDefaults,session_exit:960}).ok,false);
+  assert.equal(validateBacktestParameters({...params,...fibDefaults}).ok,true);
+  assert.equal(validateBacktestParameters(params).ok,true);
 });
