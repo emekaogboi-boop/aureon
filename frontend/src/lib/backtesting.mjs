@@ -1,6 +1,11 @@
 // Shared by the browser form and the server routes. No secrets, no network access.
-const keys = ["start_date", "end_date", "orb_minutes", "method", "starting_balance", "risk_percent",
+const baseKeys = ["start_date", "end_date", "orb_minutes", "method", "starting_balance", "risk_percent",
   "reward_risk", "commission_percent", "slippage_points", "sizing", "dataset"];
+
+const fibKeys = ["strategy", "confirmation_minutes", "fib_percent", "stop_buffer_points", "entry_cutoff", "session_exit"];
+export const fibDefaults = Object.freeze({strategy:"orb_fib", orb_minutes:15, method:"B", reward_risk:2,
+  confirmation_minutes:5, fib_percent:50, stop_buffer_points:0.25, entry_cutoff:945, session_exit:950});
+export const fibEngine = "phase8-nq-orb-fib";
 
 // The audited Phase 2 baseline settings.
 export const backtestDefaults = Object.freeze({
@@ -21,6 +26,8 @@ const fail = error => ({ ok: false, error });
 // Mirrors the engine's validate_parameters. The database and the engine both check again.
 export function validateBacktestParameters(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Backtest parameters are required");
+  const fib = input.strategy === "orb_fib";
+  const keys = fib ? [...baseKeys, ...fibKeys] : baseKeys;
   if (Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key))) {
     return fail("Unexpected or missing backtest parameters");
   }
@@ -46,6 +53,12 @@ export function validateBacktestParameters(input) {
   if (!finite(input.slippage_points) || input.slippage_points < 0 || input.slippage_points > 1000
       || !Number.isInteger(input.slippage_points * 4)) {
     return fail("Slippage must be 0 to 1000 points in 0.25 steps");
+  }
+  if (fib) {
+    if (![1,5,15].includes(input.confirmation_minutes) || input.orb_minutes % input.confirmation_minutes) return fail("Confirmation timeframe must divide opening range");
+    if (!finite(input.fib_percent) || input.fib_percent <= 0 || input.fib_percent >= 100) return fail("Fibonacci percentage must be between 0 and 100");
+    if (!finite(input.stop_buffer_points) || input.stop_buffer_points <= 0 || input.stop_buffer_points > 1000 || !Number.isInteger(input.stop_buffer_points*4)) return fail("Stop buffer must be 0.25 to 1000 in 0.25 steps");
+    if (!Number.isInteger(input.entry_cutoff) || !Number.isInteger(input.session_exit) || !(570+input.orb_minutes+input.confirmation_minutes < input.entry_cutoff && input.entry_cutoff < input.session_exit && input.session_exit <= 950)) return fail("Entry cutoff must follow confirmation and precede exit (latest 15:50 NY)");
   }
   return { ok: true, value: Object.fromEntries(keys.map(key => [key, input[key]])) };
 }
