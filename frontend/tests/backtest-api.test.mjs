@@ -241,3 +241,17 @@ test("trade export refuses duplicate sequence numbers and excess rows", async ()
   mock({ aureon_backtest_trades: [trade(0), trade(1), trade(2)] });
   assert.equal((await backtestTradesGET(request("/api/backtests/trades?id=" + jobId))).status, 503);
 });
+
+test("Fibonacci parameters validate and old ORB retains the exact legacy payload", async () => {
+  const fib = {...params, strategy:"orb_fib", orb_minutes:15, method:"B", reward_risk:2,
+    confirmation_minutes:5, fib_percent:50, stop_buffer_points:.25, entry_cutoff:945, session_exit:950};
+  const calls = mock({aureon_backtest_submit:{ status:"ACCEPTED", job:{ id:jobId,status:"QUEUED" }}});
+  assert.deepEqual(validateBacktestParameters(fib).value,fib);
+  assert.equal((await backtestsPOST(request("/api/backtests","POST",fib))).status,201);
+  assert.deepEqual(JSON.parse(calls.find(c=>c.rpc).options.body).p_parameters,fib);
+  for(const invalid of [{fib_percent:100},{fib_percent:"50"},{stop_buffer_points:0},{stop_buffer_points:.1},
+    {confirmation_minutes:15,orb_minutes:5},{session_exit:951},{entry_cutoff:950},{strategy:"other"},{unknown:1}]) {
+    assert.equal(validateBacktestParameters({...fib,...invalid}).ok,false);
+  }
+  assert.deepEqual(validateBacktestParameters(params).value,params);
+});
