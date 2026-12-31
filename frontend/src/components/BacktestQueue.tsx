@@ -1,0 +1,197 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Play, Download, FlaskConical } from "lucide-react";
+import { activeStatuses, backtestDefaults, validateBacktestParameters, exportFiles,
+  type BacktestParameters, type BacktestJob, type BacktestOverview, type BacktestResult, type BacktestTrade, type BacktestPeriod } from "@/src/lib/backtesting.mjs";
+import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
+import EquityCurve from "@/src/components/EquityCurve";
+
+type History = { jobs: BacktestJob[]; overview: BacktestOverview };
+type Detail = { job: BacktestJob; result: BacktestResult | null };
+type TradePage = { page: number; page_size: number; total: number; trades: BacktestTrade[] };
+const endpoint = "/api/backtests";
+const money = (v: unknown) => v == null ? "—" : "$" + number(v);
+const pct = (v: unknown) => v == null ? "—" : number(v) + "%";
+const message = (e: unknown) => e instanceof Error ? e.message : "Research service unavailable";
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { ...init, cache: "no-store" });
+  if (res.status === 401) window.dispatchEvent(new Event("aureon-session-expired"));
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.error === "string" ? body.error : "Research service unavailable");
+  }
+  return res.json() as Promise<T>;
+}
+function write(method: string, input?: unknown): RequestInit {
+  return { method, headers: {"Content-Type": "application/json"}, ...(input !== undefined ? {body: JSON.stringify(input)} : {}) };
+}
+function PeriodTable({ rows }: {rows: BacktestPeriod[]}) {
+  if (!rows.length) return <Empty title="No periods recorded"/>;
+  return <div className="au-table-wrap" style={{maxHeight:350,overflow:"auto"}}><table className="au-table"><thead><tr><th>Period</th><th>Trades</th><th>Return</th><th>Net P&L</th><th>Closing equity</th><th>Drawdown</th></tr></thead>
+    <tbody>{rows.map(r=><tr key={r.period}><td>{r.period}</td><td>{r.trades}</td><td className={r.period_return_percent == null ? "" : r.period_return_percent < 0 ? "au-negative" : "au-positive"}>{pct(r.period_return_percent)}</td><td>{signed(r.net_pnl)}</td><td>{money(r.ending_equity)}</td><td>{pct(r.max_period_daily_close_drawdown_percent)}</td></tr>)}</tbody></table></div>;
+}
+export default function BacktestQueue() {
+  const [form,setForm] = useState<BacktestParameters>({...backtestDefaults});
+  const [history,setHistory] = useState<History | null>(null);
+  const [selected,setSelected] = useState("");
+  const [detail,setDetail] = useState<Detail | null>(null);
+  const [page,setPage] = useState(0);
+  const [tradePage,setTradePage] = useState<TradePage | null>(null);
+  const [historyError,setHistoryError] = useState("");
+  const [detailError,setDetailError] = useState("");
+  const [tradeError,setTradeError] = useState("");
+  const [actionError,setActionError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [revision,setRevision] = useState(0);
+  const action = useRef(false);
+  const current = useRef("");
+  const initialized = useRef(false);
+
+  useEffect(()=>{
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const next=await request<History>(endpoint,{signal:controller.signal});
+        if(controller.signal.aborted)return;
+        setHistory(next);setHistoryError("");
+        if(!initialized.current && next.overview.worker.coverage_start && next.overview.worker.coverage_end) {
+          initialized.current=true;
+          setForm(old=>({...old,start_date:old.start_date||next.overview.worker.coverage_start!,end_date:old.end_date||next.overview.worker.coverage_end!}));
+        }
+      } catch(e){if(!controller.signal.aborted){setHistory(null);setHistoryError(message(e));}}
+      finally {if(!controller.signal.aborted)timer=setTimeout(poll,5000);}
+    }
+    void poll();
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[revision]);
+
+  useEffect(()=>{
+    if(!selected)return;
+    const controller=new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll(){
+      let again=true;
+      try{
+        const value=await request<Detail>(endpoint+"?id="+encodeURIComponent(selected),{signal:controller.signal});
+        if(controller.signal.aborted||current.current!==selected)return;
+        if(value.job.id!==selected || (value.result && value.result.job_id!==selected))throw new Error("Backtest response did not match the selected run");
+        setDetail(value);setDetailError("");
+        again=activeStatuses.includes(value.job.status);
+      }catch(e){if(!controller.signal.aborted&&current.current===selected){setDetail(null);setDetailError(message(e));}}
+      finally{if(again&&!controller.signal.aborted)timer=setTimeout(poll,3000);}
+    }
+    void poll();
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[selected,revision]);
+
+  const result=detail?.job.id===selected && detail.job.status==="COMPLETED" && detail.result?.job_id===selected ? detail.result : null;
+  const job=detail?.job.id===selected ? detail.job : null;
+  const resultID=result?.job_id;
+  useEffect(()=>{
+    if(!resultID)return;
+    const controller=new AbortController();
+    request<TradePage>(endpoint+"/trades?id="+encodeURIComponent(resultID)+"&page="+page,{signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted&&current.current===resultID&&data.page===page){setTradePage(data);setTradeError("");}})
+      .catch(e=>{if(!controller.signal.aborted&&current.current===resultID){setTradePage(null);setTradeError(message(e));}});
+    return ()=>controller.abort();
+  },[resultID,page]);
+
+  function select(run: BacktestJob) {
+    current.current=run.id;setSelected(run.id);setDetail(null);setTradePage(null);setPage(0);setDetailError("");setTradeError("");setActionError("");
+    setForm({...run.parameters});initialized.current=true;setRevision(v=>v+1);
+  }
+  function change<K extends keyof BacktestParameters>(key:K,value:BacktestParameters[K]){
+    initialized.current=true;setForm(old=>({...old,[key]:value}));
+  }
+  async function submit(e:FormEvent){
+    e.preventDefault();if(action.current)return;
+    const checked=validateBacktestParameters(form);
+    if(!checked.ok){setActionError(checked.error);return;}
+    const worker=history?.overview.worker;
+    if(!worker?.online || !worker.coverage_start || !worker.coverage_end){setActionError("Research worker unavailable");return;}
+    if(form.start_date<worker.coverage_start||form.end_date>worker.coverage_end){setActionError("Select dates within the audited coverage");return;}
+    action.current=true;setBusy(true);setActionError("");
+    try {const value=await request<{job:BacktestJob}>(endpoint,write("POST",checked.value));select(value.job);}
+    catch(e){setActionError(message(e));}
+    finally{action.current=false;setBusy(false);}
+  }
+  async function mutate(run:BacktestJob,remove:boolean){
+    if(action.current)return;
+    if(remove&&!window.confirm("Delete this saved simulation and its results?"))return;
+    action.current=true;setBusy(true);setActionError("");
+    try{
+      if(remove){await request(endpoint+"?id="+encodeURIComponent(run.id),write("DELETE"));
+        if(current.current===run.id){current.current="";setSelected("");setDetail(null);setTradePage(null);}}
+      else await request(endpoint+"/cancel",write("POST",{id:run.id}));
+      setRevision(v=>v+1);
+    }catch(e){setActionError(message(e));}
+    finally{action.current=false;setBusy(false);}
+  }
+  async function download(file:string){
+    const id=resultID;if(!id||action.current)return;
+    action.current=true;setBusy(true);setActionError("");
+    try{
+      const res=await fetch(endpoint+"/export?id="+encodeURIComponent(id)+"&file="+encodeURIComponent(file),{cache:"no-store"});
+      if(res.status===401)window.dispatchEvent(new Event("aureon-session-expired"));
+      if(!res.ok)throw new Error("CSV export unavailable");
+      const blob=await res.blob();const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");a.href=url;a.download="aureon-backtest-"+id.slice(0,8)+"-"+file+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){setActionError(message(e));}
+    finally{action.current=false;setBusy(false);}
+  }
+  const info=history?.overview;
+  const allowed=!!info?.worker.online&&!!info.worker.coverage_start&&!!info.worker.coverage_end&&info.usage.active<info.limits.max_active&&info.usage.saved<info.limits.max_saved&&info.usage.submissions_last_hour<info.limits.max_submissions_per_hour;
+  const metrics=result?.summary.metrics;
+  const curve=result?.equity_curve.map(r=>({timestamp:r.session,equity:r.equity,drawdown:r.drawdown_percent}))??[];
+  const ledger=tradePage?.page===page?tradePage:null;
+  return <div className="au-page">
+    <PageHeader title="Backtesting" description="NQ futures · Opening range breakout research · separate from trading accounts" actions={<Tag tone="blue">Simulation only</Tag>}/>
+    <div className="au-notice">Historical results are not forecasts. Fractional sizing is theoretical; liquidity and margin are not modeled. 2026 is retrospective, not unseen. Daily-close drawdown excludes intraday marks.</div>
+    <ErrorBanner message={historyError}/><ErrorBanner message={actionError}/>
+    <div className="au-grid-2">
+      <Panel title="Run a custom backtest" icon={<FlaskConical size={18}/>} actions={<Tag tone={info?.worker.online?"good":"neutral"} dot>{info?.worker.online?"Worker online":"Worker offline"}</Tag>}>
+        {info?.worker.coverage_start&&<p className="au-small au-muted">Audited coverage: {info.worker.coverage_start} – {info.worker.coverage_end}</p>}
+        <form className="au-stack" onSubmit={submit}>
+          <div className="au-form-grid">
+            <label className="au-field">Start date<input className="au-input" type="date" required value={form.start_date} min={info?.worker.coverage_start??undefined} max={info?.worker.coverage_end??undefined} onChange={e=>change("start_date",e.target.value)}/></label>
+            <label className="au-field">End date<input className="au-input" type="date" required value={form.end_date} min={form.start_date||undefined} max={info?.worker.coverage_end??undefined} onChange={e=>change("end_date",e.target.value)}/></label>
+            <label className="au-field">Dataset<select className="au-input" value={form.dataset} onChange={e=>change("dataset",e.target.value as BacktestParameters["dataset"])}><option value="strict">Strict · primary</option><option value="full">Full eligible</option></select></label>
+            <label className="au-field">Opening range<select className="au-input" value={form.orb_minutes} onChange={e=>change("orb_minutes",Number(e.target.value) as BacktestParameters["orb_minutes"])}>{[5,15,30].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
+            <label className="au-field">Entry method<select className="au-input" value={form.method} onChange={e=>change("method",e.target.value as BacktestParameters["method"])}><option value="A">A · stop entry</option><option value="B">B · candle-close confirmation</option></select></label>
+            <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option></select></label>
+            {([
+              ["starting_balance","Starting balance ($)",0.01,1e12,"any"],["risk_percent","Risk (%)",0.001,100,"any"],["reward_risk","Reward / risk",0.001,100,"any"],["commission_percent","Commission (%) per side",0,100,"any"],["slippage_points","Slippage points per side",0,1000,0.25]
+            ] as const).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
+          </div>
+          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy}><Play size={16}/>Run backtest</button>
+          {info&&<p className="au-small au-muted">{info.usage.active}/{info.limits.max_active} active · {info.usage.submissions_last_hour}/{info.limits.max_submissions_per_hour} hourly · {info.usage.saved}/{info.limits.max_saved} saved</p>}
+        </form>
+      </Panel>
+      <Panel title="Saved simulations" description="Your runs only. Select one to restore its settings and results.">
+        {history?.jobs.length?<div className="au-table-wrap" style={{maxHeight:500,overflow:"auto"}}><table className="au-table"><thead><tr><th>Run</th><th>Status</th><th></th></tr></thead><tbody>{history.jobs.map(run=><tr key={run.id}><td><strong>{run.parameters.orb_minutes}m · Method {run.parameters.method}</strong><br/><small>{run.parameters.start_date} – {run.parameters.end_date}</small></td><td><Tag tone={run.status==="COMPLETED"?"good":"neutral"}>{run.status.replaceAll("_"," ")}</Tag></td><td><button disabled={busy} className="au-btn" aria-pressed={selected===run.id} onClick={()=>select(run)}>View</button></td></tr>)}</tbody></table></div>:<Empty title={history?"No saved backtests":"Research queue unavailable"}/>}
+      </Panel>
+    </div>
+    <ErrorBanner message={detailError}/>
+    {selected&&<Panel title="Selected run" description={selected.slice(0,8)} actions={job&&<div className="au-actions">{activeStatuses.includes(job.status)?<button disabled={busy||job.status==="CANCEL_REQUESTED"} className="au-btn" onClick={()=>mutate(job,false)}>Cancel</button>:<button disabled={busy} className="au-btn" onClick={()=>mutate(job,true)}>Delete run</button>}</div>}>
+      {!job?<Empty title="Loading selected simulation"/>:<><Tag tone={job.status==="COMPLETED"?"good":"neutral"}>{job.status.replaceAll("_"," ")}</Tag><p className="au-small au-muted">{job.parameters.start_date} to {job.parameters.end_date} · {job.parameters.orb_minutes} min · Method {job.parameters.method} · {job.parameters.sizing}</p>
+      {activeStatuses.includes(job.status)&&<div className="au-stack"><progress aria-label="Completed sessions" style={{width:"100%"}} max={job.progress_total||1} value={job.progress_total==null?undefined:job.progress_completed}/><p>{job.progress_total==null?"Waiting for audited data and worker":job.progress_completed+" / "+job.progress_total+" sessions"}</p></div>}
+      <ErrorBanner message={job.error_message}/>{job.status==="COMPLETED"&&!result&&<Empty title="Completed result unavailable"/>}</>}
+    </Panel>}
+    {result&&metrics&&<>
+      <Panel title="Performance" description="Actual recorded simulation results · USD" actions={<Tag tone="blue">{result.summary.baseline_verification?.status??"Not applicable"}</Tag>}><div className="au-grid-4">
+        <Metric label="Net return" value={pct(metrics.return_percent)} tone={resultTone(metrics.return_percent)}/><Metric label="Ending equity" value={money(metrics.ending_equity)}/>
+        <Metric label="Net P&L" value={signed(metrics.net_pnl)} tone={resultTone(metrics.net_pnl)}/><Metric label="Max daily-close drawdown" value={pct(metrics.max_daily_close_drawdown_percent)} tone="bad"/>
+        <Metric label="Win rate" value={pct(metrics.win_rate_percent)}/><Metric label="Profit factor" value={number(metrics.profit_factor)}/>
+        <Metric label="Expectancy per trade" value={money(metrics.expectancy_dollars)}/><Metric label="Trades" value={number(result.trade_count,0)}/>
+      </div></Panel>
+      <div className="au-grid-2"><Panel title="Equity curve"><EquityCurve points={curve}/></Panel><Panel title="Daily-close drawdown"><EquityCurve points={curve} mode="drawdown"/></Panel></div>
+      <div className="au-grid-2"><Panel title="Monthly performance"><PeriodTable rows={result.monthly}/></Panel><Panel title="Yearly performance"><PeriodTable rows={result.yearly}/></Panel></div>
+      <Panel title="Trade journal" description="Simulated fills; not live orders" actions={<div className="au-actions">{exportFiles.map(file=><button key={file} className="au-btn" disabled={busy} onClick={()=>download(file)}><Download size={14}/>{file.replaceAll("_"," ")}</button>)}</div>}>
+        <ErrorBanner message={tradeError}/>{ledger?.trades.length?<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Session</th><th>Contract</th><th>Side</th><th>Entry</th><th>Exit</th><th>Quantity</th><th>Net P&L</th><th>Reason</th></tr></thead><tbody>{ledger.trades.map(t=><tr key={t.seq}><td>{t.session}</td><td>{t.symbol}</td><td>{t.side}</td><td>{number(t.entry_price)}</td><td>{number(t.exit_price)}</td><td>{number(t.quantity,3)}</td><td className={t.net_pnl<0?"au-negative":"au-positive"}>{signed(t.net_pnl)}</td><td>{t.exit_reason}</td></tr>)}</tbody></table></div>:<Empty title={ledger?"No trades on this page":"Loading trade history"}/>}
+        <div className="au-actions"><button className="au-btn" disabled={!ledger||page===0} onClick={()=>{setTradePage(null);setPage(page-1);}}>Previous</button><span>Page {page+1}</span><button className="au-btn" disabled={!ledger||(page+1)*ledger.page_size>=ledger.total} onClick={()=>{setTradePage(null);setPage(page+1);}}>Next</button></div>
+      </Panel>
+      <Panel title="Data provenance and limitations"><p>Recorded parameters: {result.summary.parameters.dataset} · {result.summary.parameters.sizing} · {result.summary.parameters.risk_percent}% risk</p>{result.summary.assumptions?.map(a=><p className="au-muted au-small" key={a}>{a}</p>)}{Object.entries(result.summary.dataset_provenance??{}).map(([k,v])=><p className="au-small au-wrap" key={k}>{k.replaceAll("_"," ")}: {v}</p>)}</Panel>
+    </>}
+  </div>;
+}

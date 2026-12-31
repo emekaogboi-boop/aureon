@@ -1,0 +1,43 @@
+export type BacktestParameters = {
+  start_date: string; end_date: string; orb_minutes: 5 | 15 | 30; method: "A" | "B";
+  starting_balance: number; risk_percent: number; reward_risk: number; commission_percent: number;
+  slippage_points: number; sizing: "fractional" | "whole"; dataset: "strict" | "full";
+};
+export type BacktestStatus = "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
+export type BacktestJob = {
+  id: string; status: BacktestStatus; parameters: BacktestParameters; progress_completed: number;
+  progress_total: number | null; timeout_seconds: number; error_code: string | null; error_message: string | null;
+  created_at_utc: string; started_at_utc: string | null; cancel_requested_at_utc: string | null;
+  finished_at_utc: string | null;
+};
+export type BacktestOverview = {
+  limits: { max_active: number; max_submissions_per_hour: number; max_saved: number; timeout_seconds: number };
+  usage: { active: number; submissions_last_hour: number; saved: number };
+  worker: { online: boolean; coverage_start: string | null; coverage_end: string | null };
+};
+export type BacktestMetrics = Record<string, number | string | null | unknown[]>;
+export type BacktestCurvePoint = { session: string; equity: number; drawdown_percent: number };
+export type BacktestPeriod = {
+  period: string; sessions: number; trades: number; wins: number; losses: number; net_pnl: number;
+  period_return_percent: number | null; max_period_daily_close_drawdown_percent: number | null;
+  win_rate_percent: number | null; profit_factor: number | null; ending_equity: number;
+};
+export type BacktestResult = {
+  job_id: string; trade_count: number; created_at_utc: string;
+  summary: {
+    metrics: BacktestMetrics; parameters: BacktestParameters; assumptions?: string[];
+    dataset_provenance?: Record<string, string>; baseline_verification?: { status: string };
+  };
+  equity_curve: BacktestCurvePoint[]; monthly: BacktestPeriod[]; yearly: BacktestPeriod[];
+};
+export type BacktestTrade = {
+  seq: number; session: string; symbol: string; side: string; entry_time_utc: string; exit_time_utc: string;
+  entry_price: number; exit_price: number; stop: number; target: number; quantity: number; net_pnl: number;
+  exit_reason: string;
+};
+export const backtestDefaults: Readonly<BacktestParameters>;
+export const activeStatuses: readonly BacktestStatus[];
+export const exportFiles: readonly string[];
+export function validateBacktestParameters(input: unknown): { ok: true; value: BacktestParameters } | { ok: false; error: string };
+export function toCsv(rows: Record<string, unknown>[]): string;
+export function summaryRow(summary: unknown): Record<string, unknown>;

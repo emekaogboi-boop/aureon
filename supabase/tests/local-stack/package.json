@@ -1,0 +1,14 @@
+{
+  "name": "aureon-local-stack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Embedded Postgres with a Supabase-compatible shim for running Aureon migrations and tests locally.",
+  "scripts": {
+    "test": "node --test",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

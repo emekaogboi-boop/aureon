@@ -7,7 +7,7 @@ const profilePattern = /^[A-Za-z0-9_-]{1,64}$/;
 const strategies = new Set(["STRAT_01_LIQUIDITY_CHOCH_FVG", "STRAT_02_BREAK_RETEST", "STRAT_03_BREAKER_BLOCK"]);
 const publicAccountFields = "id,owner_id,label,category,mt5_login,mt5_server,risk_basis,risk_pct,daily_loss_pct,max_dd_pct,dd_mode,entry_release_enabled";
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 export function json(data, status = 200, headers = {}) {
@@ -57,7 +57,7 @@ function cookieToken(req) {
 function sessionCookie(token, seconds) {
   return cookieName + "=" + token + "; Path=/; Max-Age=" + seconds + "; HttpOnly; Secure; SameSite=Strict";
 }
-async function sb(path, token, options = {}) {
+export async function sb(path, token, options = {}) {
   const { url, key } = config();
   const response = await fetch(url + path, {
     ...options, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
@@ -72,7 +72,7 @@ async function sb(path, token, options = {}) {
   }
   return response.status === 204 ? null : response.json();
 }
-async function db(token, table, query, options = {}) {
+export async function db(token, table, query, options = {}) {
   const result = await sb("/rest/v1/" + table + "?" + new URLSearchParams(query), token, options);
   if (!Array.isArray(result)) throw new ApiError(503, "Invalid data response");
   return result;
@@ -82,12 +82,12 @@ async function user(token) {
   if (!result || typeof result.id !== "string" || result.is_anonymous === true) throw new ApiError(401, "Sign in required");
   return result;
 }
-async function session(req) {
+export async function session(req) {
   config();
   const token = cookieToken(req);
   return { token, user: await user(token) };
 }
-async function accounts(ctx) {
+export async function accounts(ctx) {
   const query = { select: publicAccountFields, owner_id: "eq." + ctx.user.id, order: "id.asc" };
   let rows;
   try { rows = await db(ctx.token, "aureon_accounts", {...query, select: publicAccountFields + ",risk_config_revision"}); }

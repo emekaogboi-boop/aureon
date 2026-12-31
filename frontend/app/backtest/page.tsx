@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import { Play, FlaskConical, ChartNoAxesCombined, Upload, ShieldCheck } from "lucide-react";
+import BacktestQueue from "@/src/components/BacktestQueue";
 import { runBacktest } from "@/src/lib/api";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve, { type CurvePoint } from "@/src/components/EquityCurve";
@@ -82,7 +83,7 @@ function CoveragePanel({data}:{data:Coverage}) {
     <p className="au-small au-muted au-wrap" style={{marginTop:12}}>Archive SHA-256: <span className="au-mono">{data.archive_sha256}</span></p>
   </Panel>;
 }
-export default function BacktestLab() {
+function ResearchImports() {
   const [loaded,setLoaded]=useState<ResearchImport|null>(null);
   const [selected,setSelected]=useState(0);
   const [filename,setFilename]=useState("");
@@ -132,4 +133,11 @@ export default function BacktestLab() {
     </Panel>
     <details className="au-info-box"><summary style={{cursor:"pointer",fontWeight:650}}>Legacy local simulator (unverified)</summary><div style={{marginTop:16}}><LegacyBacktest/></div></details>
   </div>;
+}
+
+export default function BacktestLab() {
+  return <div className="au-page"><BacktestQueue/><details className="au-info-box">
+    <summary style={{cursor:"pointer",fontWeight:650}}>Imported research reports and legacy tools</summary>
+    <ResearchImports/>
+  </details></div>;
 }
