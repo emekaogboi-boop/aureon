@@ -3,7 +3,7 @@ export type BacktestParameters = {
   stop_buffer_points?: number; entry_cutoff?: number; session_exit?: number;
   start_date: string; end_date: string; orb_minutes: 5 | 15 | 30; method: "A" | "B";
   starting_balance: number; risk_percent: number; reward_risk: number; commission_percent: number;
-  slippage_points: number; sizing: "fractional" | "whole"; dataset: "strict" | "full";
+  slippage_points: number; sizing: "fractional" | "whole" | "mnq_proxy"; dataset: "strict" | "full";
 };
 export type BacktestStatus = "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
 export type BacktestJob = {
@@ -39,6 +39,7 @@ export type BacktestTrade = {
 };
 export const fibEngine: string;
 export const originalFibEngine: string;
+export const mnqProxyEngine: string;
 export const originalFibDefaults: Readonly<Partial<BacktestParameters>>;
 export const fibDefaults: Readonly<Pick<BacktestParameters, "strategy" | "orb_minutes" | "method" | "reward_risk" | "confirmation_minutes" | "fib_percent" | "stop_buffer_points" | "entry_cutoff" | "session_exit">>;
 export const backtestDefaults: Readonly<BacktestParameters>;

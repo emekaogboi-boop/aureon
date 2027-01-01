@@ -7,6 +7,7 @@ export const fibDefaults = Object.freeze({strategy:"orb_fib", orb_minutes:15, me
   confirmation_minutes:5, fib_percent:50, stop_buffer_points:0.25, entry_cutoff:945, session_exit:950});
 export const fibEngine = "phase8-nq-orb-fib";
 export const originalFibEngine = "phase9-nq-original-fib";
+export const mnqProxyEngine = "phase10-nq-mnq-proxy";
 export const originalFibDefaults = Object.freeze({...fibDefaults,strategy:"orb_fib_original",
   risk_percent:1,risk_usd:1000,entry_cutoff:720,session_exit:960});
 
@@ -41,7 +42,7 @@ export function validateBacktestParameters(input) {
   if (![5, 15, 30].includes(input.orb_minutes)) return fail("Opening range must be 5, 15 or 30 minutes");
   if (!["A", "B"].includes(input.method)) return fail("Entry method must be A or B");
   if (!["strict", "full"].includes(input.dataset)) return fail("Dataset must be strict or full");
-  if (!["fractional", "whole"].includes(input.sizing)) return fail("Sizing must be fractional or whole");
+  if (!["fractional", "whole", "mnq_proxy"].includes(input.sizing)) return fail("Sizing must be fractional, whole NQ, or MNQ proxy");
   if (!finite(input.starting_balance) || input.starting_balance <= 0 || input.starting_balance > 1e12) {
     return fail("Starting balance must be above 0");
   }

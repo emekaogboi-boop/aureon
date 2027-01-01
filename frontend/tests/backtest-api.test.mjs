@@ -267,3 +267,18 @@ test("original EA profile uses fixed risk and separate session rules", () => {
   assert.equal(validateBacktestParameters({...params,...fibDefaults}).ok,true);
   assert.equal(validateBacktestParameters(params).ok,true);
 });
+
+test("MNQ proxy sizing validated and passed through without changing NQ modes", async () => {
+  for (const strategy of [{}, fibDefaults, originalFibDefaults]) {
+    for (const sizing of ["fractional", "whole", "mnq_proxy"]) {
+      const input = {...params, ...strategy, sizing};
+      const checked = validateBacktestParameters(input);
+      assert.equal(checked.ok, true);
+      assert.equal(checked.value.sizing, sizing);
+    }
+  }
+  const input = {...params, ...originalFibDefaults, sizing:"mnq_proxy"};
+  const calls=mock({aureon_backtest_submit:{status:"ACCEPTED",job:{id:jobId,status:"QUEUED"}}});
+  assert.equal((await backtestsPOST(request("/api/backtests","POST",input))).status,201);
+  assert.deepEqual(JSON.parse(calls.find(c=>c.rpc).options.body),{p_parameters:input});
+});

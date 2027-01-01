@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Play, Download, FlaskConical } from "lucide-react";
-import { activeStatuses, backtestDefaults, fibDefaults, fibEngine, originalFibDefaults, originalFibEngine, validateBacktestParameters, exportFiles,
+import { activeStatuses, backtestDefaults, fibDefaults, fibEngine, originalFibDefaults, originalFibEngine, mnqProxyEngine, validateBacktestParameters, exportFiles,
   type BacktestParameters, type BacktestJob, type BacktestOverview, type BacktestResult, type BacktestTrade, type BacktestPeriod } from "@/src/lib/backtesting.mjs";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve from "@/src/components/EquityCurve";
@@ -13,7 +13,8 @@ const endpoint = "/api/backtests";
 const money = (v: unknown) => v == null ? "—" : "$" + number(v);
 const clock = (minute: number | undefined) => minute == null || !Number.isFinite(minute) ? "" : String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
 const minutes = (value:string) => value ? Number(value.slice(0,2))*60+Number(value.slice(3,5)) : NaN;
-const runLabel = (p: BacktestParameters) => p.strategy === "orb_fib_original" ? p.orb_minutes+"m · BTH V"+(p.method==="B"?"1":"2") : p.strategy === "orb_fib" ? p.orb_minutes+"m · Fib "+p.method : p.orb_minutes+"m · ORB "+p.method;
+const sizingLabel = (s: BacktestParameters["sizing"]) => s==="mnq_proxy"?"Whole MNQ · NQ-price proxy":s==="whole"?"Whole NQ":"Fractional NQ";
+const runLabel = (p: BacktestParameters) => (p.strategy === "orb_fib_original" ? p.orb_minutes+"m · BTH V"+(p.method==="B"?"1":"2") : p.strategy === "orb_fib" ? p.orb_minutes+"m · Fib "+p.method : p.orb_minutes+"m · ORB "+p.method)+(p.sizing==="mnq_proxy"?" · MNQ proxy":"");
 const pct = (v: unknown) => v == null ? "—" : number(v) + "%";
 const message = (e: unknown) => e instanceof Error ? e.message : "Research service unavailable";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -120,7 +121,8 @@ export default function BacktestQueue() {
     if(!checked.ok){setActionError(checked.error);return;}
     const worker=history?.overview.worker;
     if(!worker?.online || !worker.coverage_start || !worker.coverage_end){setActionError("Research worker unavailable");return;}
-    if((form.strategy==="orb_fib" && ![fibEngine,originalFibEngine].includes(worker.engine??"")) || (form.strategy==="orb_fib_original" && worker.engine!==originalFibEngine)){setActionError("Install and start the Fibonacci worker upgrade first");return;}
+    if(form.sizing==="mnq_proxy" && worker.engine!==mnqProxyEngine){setActionError("Install and start the MNQ proxy worker upgrade first");return;}
+    if((form.strategy==="orb_fib" && ![fibEngine,originalFibEngine,mnqProxyEngine].includes(worker.engine??"")) || (form.strategy==="orb_fib_original" && ![originalFibEngine,mnqProxyEngine].includes(worker.engine??""))){setActionError("Install and start the Fibonacci worker upgrade first");return;}
     if(form.start_date<worker.coverage_start||form.end_date>worker.coverage_end){setActionError("Select dates within the audited coverage");return;}
     action.current=true;setBusy(true);setActionError("");
     try {const value=await request<{job:BacktestJob}>(endpoint,write("POST",checked.value));select(value.job);}
@@ -155,12 +157,13 @@ export default function BacktestQueue() {
   const allowed=!!info?.worker.online&&!!info.worker.coverage_start&&!!info.worker.coverage_end&&info.usage.active<info.limits.max_active&&info.usage.saved<info.limits.max_saved&&info.usage.submissions_last_hour<info.limits.max_submissions_per_hour;
   const isOriginal=form.strategy==="orb_fib_original";
   const isFib=isOriginal||form.strategy==="orb_fib";
-  const fibReady=isOriginal?info?.worker.engine===originalFibEngine:[fibEngine,originalFibEngine].includes(info?.worker.engine??"");
+  const fibReady=(isOriginal?[originalFibEngine,mnqProxyEngine]:[fibEngine,originalFibEngine,mnqProxyEngine]).includes(info?.worker.engine??"");
+  const proxyReady=info?.worker.engine===mnqProxyEngine;
   const metrics=result?.summary.metrics;
   const curve=result?.equity_curve.map(r=>({timestamp:r.session,equity:r.equity,drawdown:r.drawdown_percent}))??[];
   const ledger=tradePage?.page===page?tradePage:null;
   return <div className="au-page">
-    <PageHeader title="Backtesting" description="NQ futures · Opening range breakout research · separate from trading accounts" actions={<Tag tone="blue">Simulation only</Tag>}/>
+    <PageHeader title="Backtesting" description="NQ price data · Opening range breakout research · separate from trading accounts" actions={<Tag tone="blue">Simulation only</Tag>}/>
     <div className="au-notice">Historical results are not forecasts. Fractional sizing is theoretical; liquidity and margin are not modeled. 2026 is retrospective, not unseen. Daily-close drawdown excludes intraday marks.</div>
     <ErrorBanner message={historyError}/><ErrorBanner message={actionError}/>
     <div className="au-grid-2">
@@ -174,7 +177,7 @@ export default function BacktestQueue() {
             <label className="au-field">Dataset<select className="au-input" value={form.dataset} onChange={e=>change("dataset",e.target.value as BacktestParameters["dataset"])}><option value="strict">Strict · primary</option><option value="full">Full eligible</option></select></label>
             <label className="au-field">Opening range<select className="au-input" value={form.orb_minutes} onChange={e=>change("orb_minutes",Number(e.target.value) as BacktestParameters["orb_minutes"])}>{[5,15,30].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
             <label className="au-field">{isFib?"Target version":"Entry method"}<select className="au-input" value={form.method} onChange={e=>change("method",e.target.value as BacktestParameters["method"])}><option value="A">{isOriginal?"V2 · range edge":isFib?"A · impulse swing":"A · stop entry"}</option><option value="B">{isOriginal?"V1 · reward / risk":isFib?"B · reward / risk":"B · candle-close confirmation"}</option></select></label>
-            <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option></select></label>
+            <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option><option value="mnq_proxy">Whole MNQ · NQ-price proxy</option></select></label>
             {isFib&&<>
               <label className="au-field">Confirmation timeframe<select className="au-input" value={form.confirmation_minutes} onChange={e=>change("confirmation_minutes",Number(e.target.value))}>{[1,5,15].map(n=><option key={n} value={n} disabled={form.orb_minutes%n!==0}>{n} minutes</option>)}</select></label>
               <label className="au-field">Fibonacci retracement (%)<input className="au-input" type="number" required min={0.01} max={99.99} step="any" value={Number.isFinite(form.fib_percent)?form.fib_percent:""} onChange={e=>change("fib_percent",e.target.value===""?NaN:Number(e.target.value))}/></label>
@@ -187,7 +190,9 @@ export default function BacktestQueue() {
             ] as const).filter(([key])=>!(isFib&&form.method==="A"&&key==="reward_risk")&&!(isOriginal&&key==="risk_percent")&&!(!isOriginal&&key==="risk_usd")).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
           </div>
           {isOriginal&&<p className="au-small au-muted">Original EA rules, simulated on NQ rather than NAS100 CFD. Stop buffer uses NQ points; fixed risk includes modeled costs.</p>}
-          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy||(isFib&&!fibReady)}><Play size={16}/>Run backtest</button>
+          {form.sizing==="mnq_proxy"&&<p className="au-small au-muted">MNQ proxy uses NQ price bars with whole micro contracts ($2 per index point). Not actual MNQ fills or broker fees; margin is not modeled.</p>}
+          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy||(isFib&&!fibReady)||(form.sizing==="mnq_proxy"&&!proxyReady)}><Play size={16}/>Run backtest</button>
+          {form.sizing==="mnq_proxy"&&!proxyReady&&<p className="au-small au-muted">MNQ proxy worker upgrade required.</p>}
           {isFib&&!fibReady&&<p className="au-small au-muted">Fibonacci worker upgrade required before running this strategy.</p>}
           {info&&<p className="au-small au-muted">{info.usage.active}/{info.limits.max_active} active · {info.usage.submissions_last_hour}/{info.limits.max_submissions_per_hour} hourly · {info.usage.saved}/{info.limits.max_saved} saved</p>}
         </form>
@@ -198,7 +203,7 @@ export default function BacktestQueue() {
     </div>
     <ErrorBanner message={detailError}/>
     {selected&&<Panel title="Selected run" description={selected.slice(0,8)} actions={job&&<div className="au-actions">{activeStatuses.includes(job.status)?<button disabled={busy||job.status==="CANCEL_REQUESTED"} className="au-btn" onClick={()=>mutate(job,false)}>Cancel</button>:<button disabled={busy} className="au-btn" onClick={()=>mutate(job,true)}>Delete run</button>}</div>}>
-      {!job?<Empty title="Loading selected simulation"/>:<><Tag tone={job.status==="COMPLETED"?"good":"neutral"}>{job.status.replaceAll("_"," ")}</Tag><p className="au-small au-muted">{job.parameters.start_date} to {job.parameters.end_date} · {runLabel(job.parameters)} · {job.parameters.sizing}</p>
+      {!job?<Empty title="Loading selected simulation"/>:<><Tag tone={job.status==="COMPLETED"?"good":"neutral"}>{job.status.replaceAll("_"," ")}</Tag><p className="au-small au-muted">{job.parameters.start_date} to {job.parameters.end_date} · {runLabel(job.parameters)} · {sizingLabel(job.parameters.sizing)}</p>
       {activeStatuses.includes(job.status)&&<div className="au-stack"><progress aria-label="Completed sessions" style={{width:"100%"}} max={job.progress_total||1} value={job.progress_total==null?undefined:job.progress_completed}/><p>{job.progress_total==null?"Waiting for audited data and worker":job.progress_completed+" / "+job.progress_total+" sessions"}</p></div>}
       <ErrorBanner message={job.error_message}/>{job.status==="COMPLETED"&&!result&&<Empty title="Completed result unavailable"/>}</>}
     </Panel>}
@@ -212,10 +217,10 @@ export default function BacktestQueue() {
       <div className="au-grid-2"><Panel title="Equity curve"><EquityCurve points={curve}/></Panel><Panel title="Daily-close drawdown"><EquityCurve points={curve} mode="drawdown"/></Panel></div>
       <div className="au-grid-2"><Panel title="Monthly performance"><PeriodTable rows={result.monthly}/></Panel><Panel title="Yearly performance"><PeriodTable rows={result.yearly}/></Panel></div>
       <Panel title="Trade journal" description="Simulated fills; not live orders" actions={<div className="au-actions">{exportFiles.map(file=><button key={file} className="au-btn" disabled={busy} onClick={()=>download(file)}><Download size={14}/>{file.replaceAll("_"," ")}</button>)}</div>}>
-        <ErrorBanner message={tradeError}/>{ledger?.trades.length?<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Session</th><th>Contract</th><th>Side</th><th>Entry</th><th>Exit</th><th>Quantity</th><th>Net P&L</th><th>Reason</th></tr></thead><tbody>{ledger.trades.map(t=><tr key={t.seq}><td>{t.session}</td><td>{t.symbol}</td><td>{t.side}</td><td>{number(t.entry_price)}</td><td>{number(t.exit_price)}</td><td>{number(t.quantity,3)}</td><td className={t.net_pnl<0?"au-negative":"au-positive"}>{signed(t.net_pnl)}</td><td>{t.exit_reason}</td></tr>)}</tbody></table></div>:<Empty title={ledger?"No trades on this page":"Loading trade history"}/>}
+        <ErrorBanner message={tradeError}/>{ledger?.trades.length?<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Session</th><th>{result.summary.parameters.sizing==="mnq_proxy"?"NQ price contract":"Contract"}</th><th>Side</th><th>Entry</th><th>Exit</th><th>{result.summary.parameters.sizing==="mnq_proxy"?"MNQ quantity":"Quantity"}</th><th>Net P&L</th><th>Reason</th></tr></thead><tbody>{ledger.trades.map(t=><tr key={t.seq}><td>{t.session}</td><td>{t.symbol}</td><td>{t.side}</td><td>{number(t.entry_price)}</td><td>{number(t.exit_price)}</td><td>{number(t.quantity,3)}</td><td className={t.net_pnl<0?"au-negative":"au-positive"}>{signed(t.net_pnl)}</td><td>{t.exit_reason}</td></tr>)}</tbody></table></div>:<Empty title={ledger?"No trades on this page":"Loading trade history"}/>}
         <div className="au-actions"><button className="au-btn" disabled={!ledger||page===0} onClick={()=>{setTradePage(null);setPage(page-1);}}>Previous</button><span>Page {page+1}</span><button className="au-btn" disabled={!ledger||(page+1)*ledger.page_size>=ledger.total} onClick={()=>{setTradePage(null);setPage(page+1);}}>Next</button></div>
       </Panel>
-      <Panel title="Data provenance and limitations"><p>Recorded parameters: {runLabel(result.summary.parameters)} · {result.summary.parameters.dataset} · {result.summary.parameters.sizing} · {result.summary.parameters.strategy==="orb_fib_original"?money(result.summary.parameters.risk_usd)+" fixed risk":result.summary.parameters.risk_percent+"% risk"}</p>{result.summary.assumptions?.map(a=><p className="au-muted au-small" key={a}>{a}</p>)}{Object.entries(result.summary.dataset_provenance??{}).map(([k,v])=><p className="au-small au-wrap" key={k}>{k.replaceAll("_"," ")}: {v}</p>)}</Panel>
+      <Panel title="Data provenance and limitations"><p>Recorded parameters: {runLabel(result.summary.parameters)} · {result.summary.parameters.dataset} · {sizingLabel(result.summary.parameters.sizing)} · {result.summary.parameters.strategy==="orb_fib_original"?money(result.summary.parameters.risk_usd)+" fixed risk":result.summary.parameters.risk_percent+"% risk"}</p>{result.summary.assumptions?.map(a=><p className="au-muted au-small" key={a}>{a}</p>)}{Object.entries(result.summary.dataset_provenance??{}).map(([k,v])=><p className="au-small au-wrap" key={k}>{k.replaceAll("_"," ")}: {v}</p>)}</Panel>
     </>}
   </div>;
 }
