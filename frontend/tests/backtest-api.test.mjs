@@ -304,7 +304,7 @@ test("Phase 11 strategy profiles validate and POST without changing their parame
   assert.equal(validateBacktestParameters(c).ok,false);
 });
 
-test("all six Phase 12 profiles preserve exact parameters and reject invalid inputs", async () => {
+test("all Phase 12 and 13C profiles preserve exact parameters and reject invalid inputs", async () => {
   const {phase12Defaults,isGoldStrategy}=await import("../src/lib/backtesting.mjs");
   for(const [strategy,defaults] of Object.entries(phase12Defaults)){
     const p={...params,...defaults};
@@ -322,5 +322,16 @@ test("all six Phase 12 profiles preserve exact parameters and reject invalid inp
     assert.ok(response.ok,await response.clone().text());
     const submitted=call.find(c=>c.name==="aureon_backtest_submit");
     assert.deepEqual(JSON.parse(submitted.options.body).p_parameters,p);
+  }
+});
+
+test("GC profiles use independent sizing, 0.10 price grid, and verified dates", async () => {
+  const {phase12Defaults,isGcStrategy}=await import("../src/lib/backtesting.mjs");
+  for(const [strategy,d] of Object.entries(phase12Defaults).filter(([s])=>isGcStrategy(s))){
+    const p={...params,...d,start_date:"2022-01-03",end_date:"2026-12-29"};
+    assert.equal(validateBacktestParameters(p).ok,true);
+    assert.equal(validateBacktestParameters({...p,sizing:"mgc_proxy",dataset:"full",slippage_points:.2}).ok,true);
+    for(const bad of [{sizing:"gold_ounces"},{slippage_points:.05},{start_date:"2021-12-30"},{end_date:"2026-12-30"}])
+      assert.equal(validateBacktestParameters({...p,...bad}).ok,false);
   }
 });

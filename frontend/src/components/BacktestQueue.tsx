@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Play, Download, FlaskConical } from "lucide-react";
-import { activeStatuses, backtestDefaults, fibDefaults, fibEngine, originalFibDefaults, originalFibEngine, mnqProxyEngine, structureEngine, researchDefaults, phase12Engine, phase12Labels, phase12Defaults, isGoldStrategy, type Phase12Strategy, validateBacktestParameters, exportFiles,
+import { activeStatuses, backtestDefaults, fibDefaults, fibEngine, originalFibDefaults, originalFibEngine, mnqProxyEngine, structureEngine, researchDefaults, phase12Engine, phase13Engine, isGcStrategy, phase12Labels, phase12Defaults, isGoldStrategy, type Phase12Strategy, validateBacktestParameters, exportFiles,
   type BacktestParameters, type BacktestJob, type BacktestOverview, type BacktestResult, type BacktestTrade, type BacktestPeriod } from "@/src/lib/backtesting.mjs";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve from "@/src/components/EquityCurve";
@@ -13,8 +13,8 @@ const endpoint = "/api/backtests";
 const money = (v: unknown) => v == null ? "—" : "$" + number(v);
 const clock = (minute: number | undefined) => minute == null || !Number.isFinite(minute) ? "" : String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
 const minutes = (value:string) => value ? Number(value.slice(0,2))*60+Number(value.slice(3,5)) : NaN;
-const sizingLabel = (s: BacktestParameters["sizing"]) => s==="gold_ounces"?"Whole troy ounces":s==="mnq_proxy"?"Whole MNQ · NQ-price proxy":s==="whole"?"Whole NQ":"Fractional NQ";
-const runLabel = (p: BacktestParameters) => (p.strategy && Object.hasOwn(phase12Labels,p.strategy) ? phase12Labels[p.strategy as Phase12Strategy] : p.strategy === "orb_breakout" ? p.orb_minutes+"m · ORB BO "+(p.method==="A"?"touch":p.confirmation_minutes+"m close") : p.strategy === "orb_retest" ? p.orb_minutes+"m · ORB BR" : p.strategy === "choch_fvg" ? "HTF "+p.htf_minutes+"m · M5 CHOCH/FVG" : p.strategy === "orb_fib_original" ? p.orb_minutes+"m · BTH V"+(p.method==="B"?"1":"2") : p.strategy === "orb_fib" ? p.orb_minutes+"m · Fib "+p.method : p.orb_minutes+"m · ORB "+p.method)+(p.sizing==="mnq_proxy"?" · MNQ proxy":"");
+const sizingLabel = (s: BacktestParameters["sizing"]) => s==="gc_whole"?"Whole GC contracts":s==="mgc_proxy"?"Whole MGC · GC-price proxy":s==="gold_ounces"?"Whole troy ounces":s==="mnq_proxy"?"Whole MNQ · NQ-price proxy":s==="whole"?"Whole NQ":"Fractional NQ";
+const runLabel = (p: BacktestParameters) => (p.strategy && Object.hasOwn(phase12Labels,p.strategy) ? phase12Labels[p.strategy as Phase12Strategy] : p.strategy === "orb_breakout" ? p.orb_minutes+"m · ORB BO "+(p.method==="A"?"touch":p.confirmation_minutes+"m close") : p.strategy === "orb_retest" ? p.orb_minutes+"m · ORB BR" : p.strategy === "choch_fvg" ? "HTF "+p.htf_minutes+"m · M5 CHOCH/FVG" : p.strategy === "orb_fib_original" ? p.orb_minutes+"m · BTH V"+(p.method==="B"?"1":"2") : p.strategy === "orb_fib" ? p.orb_minutes+"m · Fib "+p.method : p.orb_minutes+"m · ORB "+p.method)+(p.sizing==="mgc_proxy"?" · MGC proxy":p.sizing==="gc_whole"?" · GC":p.sizing==="mnq_proxy"?" · MNQ proxy":"");
 const pct = (v: unknown) => v == null ? "—" : number(v) + "%";
 const message = (e: unknown) => e instanceof Error ? e.message : "Research service unavailable";
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -112,12 +112,12 @@ export default function BacktestQueue() {
     initialized.current=true;
     setForm(old => {
       const {strategy,confirmation_minutes,fib_percent,stop_buffer_points,entry_cutoff,session_exit,risk_usd,breakout_buffer_points,htf_minutes,motivation_percent,entry_percent,atr_period,threshold,stop_multiple,lookback,range_minutes,fast_period,entry_start,...common}=old;
-      if(common.sizing==="gold_ounces") {common.sizing="mnq_proxy";common.slippage_points=1;common.start_date=history?.overview.worker.coverage_start??common.start_date;common.end_date=history?.overview.worker.coverage_end??common.end_date;}
+      if(["gold_ounces","gc_whole","mgc_proxy"].includes(common.sizing)) {common.sizing="mnq_proxy";common.slippage_points=1;common.start_date=history?.overview.worker.coverage_start??common.start_date;common.end_date=history?.overview.worker.coverage_end??common.end_date;}
       if(Object.hasOwn(phase12Defaults,value)) {
-        const gold=isGoldStrategy(value),w=history?.overview.worker;
+        const gc=isGcStrategy(value),gold=isGoldStrategy(value),w=history?.overview.worker;
         return {...common,...phase12Defaults[value as Phase12Strategy],
-          start_date:(gold?w?.gold_coverage_start:w?.coverage_start)??common.start_date,
-          end_date:(gold?w?.gold_coverage_end:w?.coverage_end)??common.end_date};
+          start_date:(gc?w?.gc_coverage_start:gold?w?.gold_coverage_start:w?.coverage_start)??common.start_date,
+          end_date:(gc?w?.gc_coverage_end:gold?w?.gold_coverage_end:w?.coverage_end)??common.end_date};
       }
       return Object.hasOwn(researchDefaults,value) ? {...common,...researchDefaults[value as keyof typeof researchDefaults]} : value==="orb_fib_original" ? {...common,...originalFibDefaults} : value==="orb_fib" ? {...common,...fibDefaults} : {...common,orb_minutes:5,method:"A",reward_risk:1};
     });
@@ -128,12 +128,12 @@ export default function BacktestQueue() {
     if(!checked.ok){setActionError(checked.error);return;}
     const worker=history?.overview.worker;
     if(!worker?.online || !worker.coverage_start || !worker.coverage_end){setActionError("Research worker unavailable");return;}
-    if(form.sizing==="mnq_proxy" && ![mnqProxyEngine,structureEngine,phase12Engine].includes(worker.engine??"")){setActionError("Install and start the MNQ proxy worker upgrade first");return;}
-    if((form.strategy==="orb_fib" && ![fibEngine,originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine].includes(worker.engine??"")) || (form.strategy==="orb_fib_original" && ![originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine].includes(worker.engine??""))){setActionError("Install and start the Fibonacci worker upgrade first");return;}
-    if(form.strategy && Object.hasOwn(researchDefaults,form.strategy) && ![structureEngine,phase12Engine].includes(worker.engine??"")){setActionError("Install and start the structure research worker upgrade first");return;}
-    const gold=isGoldStrategy(form.strategy);
-    if(form.strategy&&Object.hasOwn(phase12Labels,form.strategy)&&worker.engine!==phase12Engine){setActionError("Install Phase 12 worker");return;}
-    const first=gold?worker.gold_coverage_start:worker.coverage_start,last=gold?worker.gold_coverage_end:worker.coverage_end;
+    if(form.sizing==="mnq_proxy" && ![mnqProxyEngine,structureEngine,phase12Engine,phase13Engine].includes(worker.engine??"")){setActionError("Install and start the MNQ proxy worker upgrade first");return;}
+    if((form.strategy==="orb_fib" && ![fibEngine,originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine,phase13Engine].includes(worker.engine??"")) || (form.strategy==="orb_fib_original" && ![originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine,phase13Engine].includes(worker.engine??""))){setActionError("Install and start the Fibonacci worker upgrade first");return;}
+    if(form.strategy && Object.hasOwn(researchDefaults,form.strategy) && ![structureEngine,phase12Engine,phase13Engine].includes(worker.engine??"")){setActionError("Install and start the structure research worker upgrade first");return;}
+    const gc=isGcStrategy(form.strategy),gold=isGoldStrategy(form.strategy);
+    if(form.strategy&&Object.hasOwn(phase12Labels,form.strategy)&&!(gc?worker.engine===phase13Engine:[phase12Engine,phase13Engine].includes(worker.engine??""))){setActionError("Install required research worker");return;}
+    const first=gc?worker.gc_coverage_start:gold?worker.gold_coverage_start:worker.coverage_start,last=gc?worker.gc_coverage_end:gold?worker.gold_coverage_end:worker.coverage_end;
     if(!first||!last||form.start_date<first||form.end_date>last){setActionError("Select dates within the audited coverage");return;}
     action.current=true;setBusy(true);setActionError("");
     try {const value=await request<{job:BacktestJob}>(endpoint,write("POST",checked.value));select(value.job);}
@@ -168,13 +168,14 @@ export default function BacktestQueue() {
   const allowed=!!info?.worker.online&&!!info.worker.coverage_start&&!!info.worker.coverage_end&&info.usage.active<info.limits.max_active&&info.usage.saved<info.limits.max_saved&&info.usage.submissions_last_hour<info.limits.max_submissions_per_hour;
   const isOriginal=form.strategy==="orb_fib_original";
   const isFib=isOriginal||form.strategy==="orb_fib";
-  const fibReady=(isOriginal?[originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine]:[fibEngine,originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine]).includes(info?.worker.engine??"");
+  const fibReady=(isOriginal?[originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine,phase13Engine]:[fibEngine,originalFibEngine,mnqProxyEngine,structureEngine,phase12Engine,phase13Engine]).includes(info?.worker.engine??"");
   const isResearch=!!form.strategy&&Object.hasOwn(researchDefaults,form.strategy);
   const isBreakout=form.strategy==="orb_breakout", isChoch=form.strategy==="choch_fvg";
-  const isPhase12=!!form.strategy&&Object.hasOwn(phase12Labels,form.strategy), isGold=isGoldStrategy(form.strategy);
-  const phase12Ready=info?.worker.engine===phase12Engine;
-  const coverageStart=isGold?info?.worker.gold_coverage_start:info?.worker.coverage_start;
-  const coverageEnd=isGold?info?.worker.gold_coverage_end:info?.worker.coverage_end;
+  const isPhase12=!!form.strategy&&Object.hasOwn(phase12Labels,form.strategy), isGc=isGcStrategy(form.strategy), isSpot=isGoldStrategy(form.strategy), isGold=isGc||isSpot;
+  const phase12Ready=[phase12Engine,phase13Engine].includes(info?.worker.engine??"");
+  const marketReady=isGc?info?.worker.engine===phase13Engine:phase12Ready;
+  const coverageStart=isGc?info?.worker.gc_coverage_start:isSpot?info?.worker.gold_coverage_start:info?.worker.coverage_start;
+  const coverageEnd=isGc?info?.worker.gc_coverage_end:isSpot?info?.worker.gold_coverage_end:info?.worker.coverage_end;
   const fixedRisk=isOriginal||isResearch||isPhase12;
   const researchReady=phase12Ready||info?.worker.engine===structureEngine;
   const proxyReady=researchReady||info?.worker.engine===mnqProxyEngine;
@@ -182,23 +183,23 @@ export default function BacktestQueue() {
   const curve=result?.equity_curve.map(r=>({timestamp:r.session,equity:r.equity,drawdown:r.drawdown_percent}))??[];
   const ledger=tradePage?.page===page?tradePage:null;
   return <div className="au-page">
-    <PageHeader title="Backtesting" description="NQ futures and XAUUSD · Strategy research · separate from trading accounts" actions={<Tag tone="blue">Simulation only</Tag>}/>
+    <PageHeader title="Backtesting" description="NQ and GC futures · XAUUSD · Strategy research · separate from trading accounts" actions={<Tag tone="blue">Simulation only</Tag>}/>
     <div className="au-notice">Historical results are not forecasts. Fractional sizing is theoretical; liquidity and margin are not modeled. 2026 is retrospective, not unseen. Daily-close drawdown excludes intraday marks.</div>
     <ErrorBanner message={historyError}/><ErrorBanner message={actionError}/>
     <div className="au-grid-2">
       <Panel title="Run a custom backtest" icon={<FlaskConical size={18}/>} actions={<Tag tone={info?.worker.online?"good":"neutral"} dot>{info?.worker.online?"Worker online":"Worker offline"}</Tag>}>
-        {coverageStart&&<p className="au-small au-muted">{isGold?"Prepared Gold":"Audited NQ"} coverage: {coverageStart} – {coverageEnd}</p>}
+        {coverageStart&&<p className="au-small au-muted">{isGc?"Audited GC":isSpot?"Prepared XAUUSD":"Audited NQ"} coverage: {coverageStart} – {coverageEnd}</p>}
         <form className="au-stack" onSubmit={submit}>
           <div className="au-form-grid">
             <label className="au-field">Strategy<select className="au-input" value={form.strategy??"orb"} onChange={e=>chooseStrategy(e.target.value)}><option value="orb">Standard ORB · audited baseline</option><option value="orb_breakout">ORB Breakout · fixed risk</option><option value="orb_retest">ORB Break &amp; Retest</option><option value="choch_fvg">M5 CHOCH + FVG · HTF/LTF</option><option value="orb_fib">ORB Fibonacci Pullback</option><option value="orb_fib_original">Backtest the Hype · Original rules (NQ)</option>{Object.entries(phase12Labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
             <label className="au-field">Start date<input className="au-input" type="date" required value={form.start_date} min={coverageStart??undefined} max={coverageEnd??undefined} onChange={e=>change("start_date",e.target.value)}/></label>
             <label className="au-field">End date<input className="au-input" type="date" required value={form.end_date} min={form.start_date||undefined} max={coverageEnd??undefined} onChange={e=>change("end_date",e.target.value)}/></label>
-            <label className="au-field">Dataset<select className="au-input" value={form.dataset} onChange={e=>change("dataset",e.target.value as BacktestParameters["dataset"])}><option value="strict">Strict · primary</option>{!isGold&&<option value="full">Full eligible</option>}</select></label>
+            <label className="au-field">Dataset<select className="au-input" value={form.dataset} onChange={e=>change("dataset",e.target.value as BacktestParameters["dataset"])}><option value="strict">{isGc?"Strict · complete nominal session":"Strict · primary"}</option>{!isSpot&&<option value="full">{isGc?"Complete UTC trading window":"Full eligible"}</option>}</select></label>
             {!isChoch&&!isPhase12&&<label className="au-field">Opening range<select className="au-input" value={form.orb_minutes} onChange={e=>change("orb_minutes",Number(e.target.value) as BacktestParameters["orb_minutes"])}>{[5,15,30].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>}
             {!isPhase12&&(!isResearch||isBreakout)&&<label className="au-field">{isFib?"Target version":"Entry method"}<select className="au-input" value={form.method} onChange={e=>change("method",e.target.value as BacktestParameters["method"])}><option value="A">{isOriginal?"V2 · range edge":isFib?"A · impulse swing":isBreakout?"A · immediate breakout":"A · stop entry"}</option><option value="B">{isOriginal?"V1 · reward / risk":isFib?"B · reward / risk":"B · candle-close confirmation"}</option></select></label>}
-            <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}>{isGold?<option value="gold_ounces">Whole troy ounces · XAUUSD</option>:<><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option><option value="mnq_proxy">Whole MNQ · NQ-price proxy</option></>}</select></label>
+            <label className="au-field">Sizing<select className="au-input" value={form.sizing} onChange={e=>change("sizing",e.target.value as BacktestParameters["sizing"])}>{isGc?<><option value="gc_whole">Whole GC contracts</option><option value="mgc_proxy">Whole MGC · GC-price proxy</option></>:isSpot?<option value="gold_ounces">Whole troy ounces · XAUUSD</option>:<><option value="fractional">Fractional · theoretical</option><option value="whole">Whole NQ contracts</option><option value="mnq_proxy">Whole MNQ · NQ-price proxy</option></>}</select></label>
             {isPhase12&&<>
-              <label className="au-field">Signal timeframe<select className="au-input" value={form.confirmation_minutes} onChange={e=>change("confirmation_minutes",Number(e.target.value))}>{(form.strategy==="gold_h1_trend"?[60]:[1,5,15,30]).map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
+              <label className="au-field">Signal timeframe<select className="au-input" value={form.confirmation_minutes} onChange={e=>change("confirmation_minutes",Number(e.target.value))}>{((form.strategy==="gold_h1_trend"||form.strategy==="gc_h1_trend")?[60]:[1,5,15,30]).map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
               {([["atr_period","ATR period",2,60,1],["threshold",form.strategy==="nq_noise_band"?"Noise multiplier":"Threshold (ATR multiplier)",0,10,"any"],["stop_multiple","Stop (ATR multiplier)",0.1,10,"any"],["lookback",form.strategy==="nq_noise_band"?"Prior sessions":"Lookback candles",2,60,1],["fast_period","Fast MA period",2,59,1],["range_minutes","Asian range minutes",15,360,1]] as const).filter(([k])=>form[k]!==undefined).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
               {([["entry_start","Entry start"],["entry_cutoff","Entry cutoff"],["session_exit","Session exit"]] as const).map(([key,label])=><label className="au-field" key={key}>{label} ({isGold?"UTC":"NY"})<input className="au-input" type="time" required max={isGold?"20:00":"15:50"} value={clock(form[key])} onChange={e=>change(key,minutes(e.target.value))}/></label>)}
             </>}
@@ -215,18 +216,18 @@ export default function BacktestQueue() {
               <label className="au-field">Session exit (NY)<input className="au-input" type="time" required max={isOriginal?"16:00":"15:50"} value={clock(form.session_exit)} onChange={e=>change("session_exit",minutes(e.target.value))}/></label>
             </>}
             {([
-              ["starting_balance","Starting balance ($)",0.01,1e12,"any"],["risk_percent","Risk (%)",0.001,100,"any"],["risk_usd","Fixed risk ($)",0.01,1e12,"any"],["reward_risk","Reward / risk",0.001,100,"any"],["commission_percent","Commission (%) per side",0,100,"any"],["slippage_points","Slippage points per side",0,1000,0.25]
-            ] as const).filter(([key])=>!(isFib&&form.method==="A"&&key==="reward_risk")&&!(fixedRisk&&key==="risk_percent")&&!(!fixedRisk&&key==="risk_usd")).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={key==="slippage_points"&&isGold?0.001:step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
+              ["starting_balance","Starting balance ($)",0.01,1e12,"any"],["risk_percent","Risk (%)",0.001,100,"any"],["risk_usd","Fixed risk ($)",0.01,1e12,"any"],["reward_risk","Reward / risk",0.001,100,"any"],["commission_percent","Commission (%) per side",0,100,"any"],["slippage_points",isGc?"Slippage price points / side (0.10 = 1 tick)":"Slippage points per side",0,1000,0.25]
+            ] as const).filter(([key])=>!(isFib&&form.method==="A"&&key==="reward_risk")&&!(fixedRisk&&key==="risk_percent")&&!(!fixedRisk&&key==="risk_usd")).map(([key,label,min,max,step])=><label className="au-field" key={key}>{label}<input className="au-input" type="number" required min={min} max={max} step={key==="slippage_points"&&isGc?0.1:key==="slippage_points"&&isSpot?0.001:step} value={Number.isFinite(form[key])?form[key]:""} onChange={e=>change(key,e.target.value===""?NaN:Number(e.target.value))}/></label>)}
           </div>
           {isBreakout&&<p className="au-small au-muted">NY range starts at 09:30. Immediate mode uses paired stop entries; candle-close mode enters on the next minute open. Stop beyond the opposite range edge. One trade per session.</p>}
           {form.strategy==="orb_retest"&&<p className="au-small au-muted">Closed breakout, return to the broken boundary, then a closed rejection outside the range. One first-breakout attempt per session; stop beyond the retest candle.</p>}
           {isChoch&&<p className="au-small au-muted">One selected closed-candle HTF structure and FVG; after mitigation, require M5 CHOCH and fresh M5 FVG. Entry on its retracement. One trade per NY session.</p>}
           {isOriginal&&<p className="au-small au-muted">Original EA rules, simulated on NQ rather than NAS100 CFD. Stop buffer uses NQ points; fixed risk includes modeled costs.</p>}
           {form.sizing==="mnq_proxy"&&<p className="au-small au-muted">MNQ proxy uses NQ price bars with whole micro contracts ($2 per index point). Not actual MNQ fills or broker fees; margin is not modeled.</p>}
-          {isPhase12&&<p className="au-small au-muted">Closed candle, next-minute execution; ATR stop; fixed risk; one attempt per session. {isGold?"Dukascopy bid/ask replay, not Exness quotes. Incomplete sessions excluded. UTC times.":"Audited NQ minute bars, NY times."}</p>}
-          {isPhase12&&!phase12Ready&&<p className="au-small au-muted">Install Phase 12 research worker.</p>}
-          {isGold&&(!coverageStart||!coverageEnd)&&<p className="au-small au-muted">Finish the Gold collector and prepare the verified Gold index, then restart the worker.</p>}
-          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy||(isPhase12&&!phase12Ready)||(isGold&&(!coverageStart||!coverageEnd))||(isFib&&!fibReady)||(isResearch&&!researchReady)||(form.sizing==="mnq_proxy"&&!proxyReady)}><Play size={16}/>Run backtest</button>
+          {isPhase12&&<p className="au-small au-muted">Closed candle, next-minute execution; ATR stop; fixed risk; one attempt per session. {isGc?"GC observed trade bars, UTC times. GC = 100 oz; MGC proxy = 10 oz using GC prices, not MGC market data. No synthesized bars.":isSpot?"Dukascopy bid/ask replay, not Exness quotes. Incomplete sessions excluded. UTC times.":"Audited NQ minute bars, NY times."}</p>}
+          {isPhase12&&!marketReady&&<p className="au-small au-muted">Install the required research worker (Phase 13C for GC).</p>}
+          {isGold&&(!coverageStart||!coverageEnd)&&<p className="au-small au-muted">{isGc?"GC audit output must be verified by the Phase 13C worker.":"Finish the Gold collector and prepare the verified XAUUSD index, then restart the worker."}</p>}
+          <button type="submit" className="au-btn au-btn-primary" disabled={!allowed||busy||(isPhase12&&!marketReady)||(isGold&&(!coverageStart||!coverageEnd))||(isFib&&!fibReady)||(isResearch&&!researchReady)||(form.sizing==="mnq_proxy"&&!proxyReady)}><Play size={16}/>Run backtest</button>
           {form.sizing==="mnq_proxy"&&!proxyReady&&<p className="au-small au-muted">MNQ proxy worker upgrade required.</p>}
           {isResearch&&!researchReady&&<p className="au-small au-muted">Phase 11 worker upgrade required.</p>}
           {isFib&&!fibReady&&<p className="au-small au-muted">Fibonacci worker upgrade required before running this strategy.</p>}
