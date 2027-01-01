@@ -59,7 +59,7 @@ function overviewView(data) {
     limits: { max_active: count(data?.limits?.max_active), max_submissions_per_hour: count(data?.limits?.max_submissions_per_hour),
       max_saved: count(data?.limits?.max_saved), timeout_seconds: count(data?.limits?.timeout_seconds) },
     usage: { active: count(data?.usage?.active), submissions_last_hour: count(data?.usage?.submissions_last_hour), saved: count(data?.usage?.saved) },
-    worker: { online: data?.worker?.online === true, coverage_start: date(data?.worker?.coverage_start), coverage_end: date(data?.worker?.coverage_end), ...(typeof data?.worker?.engine === "string" ? {engine:data.worker.engine} : {}) },
+    worker: { online: data?.worker?.online === true, coverage_start: date(data?.worker?.coverage_start), coverage_end: date(data?.worker?.coverage_end), ...(date(data?.worker?.gold_coverage_start)&&date(data?.worker?.gold_coverage_end)?{gold_coverage_start:date(data.worker.gold_coverage_start),gold_coverage_end:date(data.worker.gold_coverage_end)}:{}), ...(typeof data?.worker?.engine === "string" ? {engine:data.worker.engine} : {}) },
   };
 }
 

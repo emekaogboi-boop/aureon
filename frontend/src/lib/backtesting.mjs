@@ -9,6 +9,46 @@ export const fibEngine = "phase8-nq-orb-fib";
 export const originalFibEngine = "phase9-nq-original-fib";
 export const mnqProxyEngine = "phase10-nq-mnq-proxy";
 export const structureEngine = "phase11-structure-research";
+
+export const phase12Engine = "phase12-multi-market-research";
+export const phase12Labels = Object.freeze({
+  nq_noise_band:"Nasdaq · Dynamic noise band", nq_volatility_breakout:"Nasdaq · Volatility breakout",
+  gold_session_momentum:"Gold · Session momentum", gold_daily_breakout:"Gold · Previous daily breakout",
+  gold_asia_breakout:"Gold · Asian range breakout", gold_h1_trend:"Gold · H1 trend following",
+});
+export const isGoldStrategy = s => typeof s==="string" && s.startsWith("gold_") && Object.hasOwn(phase12Labels,s);
+const p12Common={orb_minutes:15,method:"B",risk_percent:1,risk_usd:1000,reward_risk:2,commission_percent:0.004,
+  slippage_points:1,sizing:"mnq_proxy",dataset:"strict",confirmation_minutes:5,atr_period:10,threshold:1,stop_multiple:2,
+  entry_start:600,entry_cutoff:945,session_exit:950};
+const goldCommon={...p12Common,sizing:"gold_ounces",slippage_points:0.05,entry_start:420,entry_cutoff:1140,session_exit:1200};
+export const phase12Defaults=Object.freeze({
+  nq_noise_band:Object.freeze({...p12Common,strategy:"nq_noise_band",lookback:10}),
+  nq_volatility_breakout:Object.freeze({...p12Common,strategy:"nq_volatility_breakout",lookback:12,threshold:0.1}),
+  gold_session_momentum:Object.freeze({...goldCommon,strategy:"gold_session_momentum",lookback:6}),
+  gold_daily_breakout:Object.freeze({...goldCommon,strategy:"gold_daily_breakout",threshold:0.1}),
+  gold_asia_breakout:Object.freeze({...goldCommon,strategy:"gold_asia_breakout",range_minutes:180,entry_start:180,entry_cutoff:720,session_exit:900,threshold:0.1}),
+  gold_h1_trend:Object.freeze({...goldCommon,strategy:"gold_h1_trend",confirmation_minutes:60,atr_period:5,lookback:8,fast_period:3,threshold:0.1,entry_start:540}),
+});
+function validatePhase12(p) {
+  const s=p.strategy,gold=isGoldStrategy(s);
+  const keys=[...Object.keys(phase12Defaults[s]),"start_date","end_date","starting_balance"];
+  if(Object.keys(p).length!==keys.length||keys.some(k=>!Object.hasOwn(p,k)))return fail("Unexpected or missing Phase 12 parameters");
+  if(!calendarDate(p.start_date)||!calendarDate(p.end_date)||p.start_date<"2000-01-01"||p.end_date>"2100-01-01"||p.start_date>p.end_date)return fail("Invalid dates");
+  if(p.method!=="B"||p.orb_minutes!==15||p.risk_percent!==1)return fail("Closed-candle confirmation and fixed risk required");
+  if(gold?(p.sizing!=="gold_ounces"||p.dataset!=="strict"):(!["fractional","whole","mnq_proxy"].includes(p.sizing)||!["strict","full"].includes(p.dataset)))return fail("Invalid sizing or dataset");
+  for(const [k,lo,hi,zero] of [["starting_balance",0,1e12,false],["risk_usd",0,1e12,false],["reward_risk",.1,20,false],["commission_percent",0,1,true],["slippage_points",0,1000,true],["threshold",0,10,true],["stop_multiple",.1,10,false]]) {
+    if(!finite(p[k])||p[k]<lo||p[k]>hi||(!zero&&p[k]===0))return fail("Invalid "+k);
+  }
+  const grid=gold?1000:4; if(Math.abs(p.slippage_points*grid-Math.round(p.slippage_points*grid))>1e-7)return fail("Invalid slippage grid");
+  if(!(s==="gold_h1_trend"?[60]:[1,5,15,30]).includes(p.confirmation_minutes))return fail("Invalid signal timeframe");
+  const int=(k,lo,hi)=>Number.isInteger(p[k])&&p[k]>=lo&&p[k]<=hi;
+  if(!int("atr_period",2,60)||(Object.hasOwn(p,"lookback")&&!int("lookback",2,60))||(Object.hasOwn(p,"fast_period")&&!int("fast_period",2,p.lookback-1))||(Object.hasOwn(p,"range_minutes")&&(!int("range_minutes",15,360)||p.range_minutes>p.entry_start)))return fail("Invalid lookback, ATR or range");
+  const origin=gold?0:570, limit=gold?1200:950;
+  if(!["entry_start","entry_cutoff","session_exit"].every(k=>int(k,0,1440))||!(origin<=p.entry_start&&p.entry_start<p.entry_cutoff&&p.entry_cutoff<p.session_exit&&p.session_exit<=limit)||((p.entry_start-origin)%p.confirmation_minutes)!==0)return fail("Invalid session times or candle alignment");
+  if(p.entry_cutoff-origin<=p.atr_period*p.confirmation_minutes||(["nq_volatility_breakout","gold_session_momentum","gold_h1_trend"].includes(s)&&p.entry_cutoff-origin<=p.lookback*p.confirmation_minutes))return fail("Insufficient session warmup");
+  return {ok:true,value:Object.fromEntries(keys.map(k=>[k,p[k]]))};
+}
+
 const researchCommon = {orb_minutes:15, method:"B", reward_risk:2, risk_percent:1, risk_usd:1000,
   sizing:"mnq_proxy", confirmation_minutes:5, stop_buffer_points:0.25, entry_cutoff:945, session_exit:950};
 export const researchDefaults = Object.freeze({
@@ -39,6 +79,7 @@ const fail = error => ({ ok: false, error });
 // Mirrors the engine's validate_parameters. The database and the engine both check again.
 export function validateBacktestParameters(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Backtest parameters are required");
+  if(Object.hasOwn(phase12Defaults,input.strategy))return validatePhase12(input);
   const original = input.strategy === "orb_fib_original";
   const fib = original || input.strategy === "orb_fib";
   const research = Object.hasOwn(researchDefaults,input.strategy);

@@ -1,10 +1,12 @@
+export type Phase12Strategy = "nq_noise_band" | "nq_volatility_breakout" | "gold_session_momentum" | "gold_daily_breakout" | "gold_asia_breakout" | "gold_h1_trend";
 export type BacktestParameters = {
-  strategy?: "orb_fib" | "orb_fib_original" | "orb_breakout" | "orb_retest" | "choch_fvg"; risk_usd?: number; confirmation_minutes?: number; fib_percent?: number;
+  strategy?: Phase12Strategy | "orb_fib" | "orb_fib_original" | "orb_breakout" | "orb_retest" | "choch_fvg"; risk_usd?: number; confirmation_minutes?: number; fib_percent?: number;
   breakout_buffer_points?: number; htf_minutes?: number; motivation_percent?: number; entry_percent?: number;
+  atr_period?: number; threshold?: number; stop_multiple?: number; lookback?: number; range_minutes?: number; fast_period?: number; entry_start?: number;
   stop_buffer_points?: number; entry_cutoff?: number; session_exit?: number;
   start_date: string; end_date: string; orb_minutes: 5 | 15 | 30; method: "A" | "B";
   starting_balance: number; risk_percent: number; reward_risk: number; commission_percent: number;
-  slippage_points: number; sizing: "fractional" | "whole" | "mnq_proxy"; dataset: "strict" | "full";
+  slippage_points: number; sizing: "fractional" | "whole" | "mnq_proxy" | "gold_ounces"; dataset: "strict" | "full";
 };
 export type BacktestStatus = "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "COMPLETED" | "FAILED" | "CANCELLED" | "TIMED_OUT";
 export type BacktestJob = {
@@ -16,7 +18,7 @@ export type BacktestJob = {
 export type BacktestOverview = {
   limits: { max_active: number; max_submissions_per_hour: number; max_saved: number; timeout_seconds: number };
   usage: { active: number; submissions_last_hour: number; saved: number };
-  worker: { online: boolean; coverage_start: string | null; coverage_end: string | null; engine?: string | null };
+  worker: { online: boolean; coverage_start: string | null; coverage_end: string | null; engine?: string | null; gold_coverage_start?: string | null; gold_coverage_end?: string | null };
 };
 export type BacktestMetrics = Record<string, number | string | null | unknown[]>;
 export type BacktestCurvePoint = { session: string; equity: number; drawdown_percent: number };
@@ -51,3 +53,8 @@ export const exportFiles: readonly string[];
 export function validateBacktestParameters(input: unknown): { ok: true; value: BacktestParameters } | { ok: false; error: string };
 export function toCsv(rows: Record<string, unknown>[]): string;
 export function summaryRow(summary: unknown): Record<string, unknown>;
+
+export const phase12Engine: string;
+export const phase12Labels: Readonly<Record<Phase12Strategy,string>>;
+export const phase12Defaults: Readonly<Record<Phase12Strategy,Readonly<Partial<BacktestParameters>>>>;
+export function isGoldStrategy(s: unknown): boolean;

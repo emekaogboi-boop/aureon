@@ -303,3 +303,24 @@ test("Phase 11 strategy profiles validate and POST without changing their parame
   const c={...params,...researchDefaults.choch_fvg};delete c.motivation_percent;
   assert.equal(validateBacktestParameters(c).ok,false);
 });
+
+test("all six Phase 12 profiles preserve exact parameters and reject invalid inputs", async () => {
+  const {phase12Defaults,isGoldStrategy}=await import("../src/lib/backtesting.mjs");
+  for(const [strategy,defaults] of Object.entries(phase12Defaults)){
+    const p={...params,...defaults};
+    const checked=validateBacktestParameters(p);
+    assert.equal(checked.ok,true,JSON.stringify(checked));
+    assert.deepEqual(checked.value,p);
+    assert.equal(validateBacktestParameters({...p,risk_usd:0}).ok,false);
+    assert.equal(validateBacktestParameters({...p,threshold:11}).ok,false);
+    assert.equal(validateBacktestParameters({...p,sizing:isGoldStrategy(strategy)?"mnq_proxy":"gold_ounces"}).ok,false);
+    assert.equal(validateBacktestParameters({...p,entry_cutoff:p.entry_start}).ok,false);
+    const {atr_period,...missing}=p;
+    assert.equal(validateBacktestParameters(missing).ok,false);
+    const call=mock({aureon_backtest_submit:{status:"ACCEPTED",job:{...job,parameters:p}}});
+    const response=await backtestsPOST(request("/api/backtests","POST",p));
+    assert.ok(response.ok,await response.clone().text());
+    const submitted=call.find(c=>c.name==="aureon_backtest_submit");
+    assert.deepEqual(JSON.parse(submitted.options.body).p_parameters,p);
+  }
+});
