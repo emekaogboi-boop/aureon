@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import {Panel,Tag,ErrorBanner} from "@/src/components/ui";
 import {profileQuery,secureFetch,type AccountProfile} from "@/src/lib/supabase";
 import MarketRulesEditor from "@/src/components/MarketRulesEditor";
+import AccountSizePlanner from "@/src/components/AccountSizePlanner";
 import {defaultRules,type MarketRules} from "@/src/lib/strategy-settings";
 type Config={risk_pct:number;daily_loss_pct:number;max_dd_pct:number;max_open_risk_pct:number;dd_mode:string;dd_enabled:boolean;max_spread_points:number;max_crypto_spread_points:number;news_enabled:boolean;news_flatten:boolean;news_pre_minutes:number;news_post_minutes:number;trade_cap:number;cooldown_minutes:number;session_start:string;session_end:string;enabled_symbols:string[];market_rules:MarketRules;broker_mode:string};
 function defaults(p:AccountProfile):Config{const practice=p.category==="PERSONAL_DEMO";return{risk_pct:practice?1:p.risk_pct,daily_loss_pct:practice?10:p.daily_loss_pct,max_dd_pct:practice?10:(p.max_dd_pct||5),max_open_risk_pct:practice?10:3,dd_mode:p.dd_mode,dd_enabled:true,max_spread_points:500,max_crypto_spread_points:5000,news_enabled:true,news_flatten:true,news_pre_minutes:5,news_post_minutes:5,trade_cap:practice?0:2,cooldown_minutes:practice?0:30,session_start:"00:00",session_end:"23:59",enabled_symbols:[],market_rules:defaultRules(),broker_mode:p.category==="PERSONAL_LIVE"?"REAL":"DEMO"};}
@@ -37,6 +38,7 @@ export default function V3RuntimePanel(){
    <label className="au-small">Account session start (UTC)<input className="au-input" type="time" value={config.session_start} onChange={e=>change({session_start:e.target.value})}/></label>
    <label className="au-small">Account session end (UTC)<input className="au-input" type="time" value={config.session_end} onChange={e=>change({session_end:e.target.value})}/></label>
    </div>
+   <AccountSizePlanner key={profile.id} profileId={profile.id} config={config}/>
    <label className="au-small">Allowed broker symbols (comma separated; blank = attached symbols)<input className="au-input" value={config.enabled_symbols.join(",")} onChange={e=>change({enabled_symbols:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)})}/></label><h3>News guard</h3><div className="au-grid-3">{chk("High-impact news protection","news_enabled")}{chk("Flatten during blackout","news_flatten")}{num("Minutes before","news_pre_minutes",5,120)}{num("Minutes after","news_post_minutes",5,120)}</div>
    <MarketRulesEditor value={config.market_rules} onChange={market_rules=>change({market_rules})} disabled={busy}/>
    <button type="button" className="au-btn au-btn-primary" disabled={busy} onClick={()=>command("save")}>Save settings &amp; disarm</button>
