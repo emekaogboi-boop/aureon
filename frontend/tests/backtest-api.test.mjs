@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { backtestsGET, backtestsPOST, backtestsDELETE, backtestCancelPOST, backtestTradesGET, backtestExportGET } from "../src/lib/backtest-api.mjs";
-import { validateBacktestParameters, toCsv, originalFibDefaults, fibDefaults } from "../src/lib/backtesting.mjs";
+import { validateBacktestParameters, toCsv, originalFibDefaults, fibDefaults, researchDefaults } from "../src/lib/backtesting.mjs";
 
 const root = "https://aureon.test";
 const token = "aaa.bbb.ccc";
@@ -281,4 +281,25 @@ test("MNQ proxy sizing validated and passed through without changing NQ modes", 
   const calls=mock({aureon_backtest_submit:{status:"ACCEPTED",job:{id:jobId,status:"QUEUED"}}});
   assert.equal((await backtestsPOST(request("/api/backtests","POST",input))).status,201);
   assert.deepEqual(JSON.parse(calls.find(c=>c.rpc).options.body),{p_parameters:input});
+});
+
+test("Phase 11 strategy profiles validate and POST without changing their parameters", async () => {
+  for (const defaults of Object.values(researchDefaults)) {
+    const p = {...params,...defaults};
+    assert.deepEqual(validateBacktestParameters(p), {ok:true,value:p});
+    const calls=mock({aureon_backtest_submit:{status:"ACCEPTED",job:{id:jobId,status:"QUEUED"}}});
+    assert.equal((await backtestsPOST(request("/api/backtests","POST",p))).status,201);
+    assert.deepEqual(JSON.parse(calls.find(c=>c.rpc).options.body).p_parameters,p);
+  }
+  const b={...params,...researchDefaults.orb_breakout,method:"B",confirmation_minutes:30};
+  assert.equal(validateBacktestParameters(b).ok,true);
+  for(const p of [
+    {...b,orb_minutes:15},{...b,entry_cutoff:630},{...b,breakout_buffer_points:0.1},
+    {...params,...researchDefaults.orb_retest,method:"A"},
+    {...params,...researchDefaults.choch_fvg,htf_minutes:10},
+    {...params,...researchDefaults.choch_fvg,entry_percent:100},
+    {...params,...researchDefaults.choch_fvg,risk_usd:0}
+  ]) assert.equal(validateBacktestParameters(p).ok,false);
+  const c={...params,...researchDefaults.choch_fvg};delete c.motivation_percent;
+  assert.equal(validateBacktestParameters(c).ok,false);
 });

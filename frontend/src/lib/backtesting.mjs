@@ -8,6 +8,15 @@ export const fibDefaults = Object.freeze({strategy:"orb_fib", orb_minutes:15, me
 export const fibEngine = "phase8-nq-orb-fib";
 export const originalFibEngine = "phase9-nq-original-fib";
 export const mnqProxyEngine = "phase10-nq-mnq-proxy";
+export const structureEngine = "phase11-structure-research";
+const researchCommon = {orb_minutes:15, method:"B", reward_risk:2, risk_percent:1, risk_usd:1000,
+  sizing:"mnq_proxy", confirmation_minutes:5, stop_buffer_points:0.25, entry_cutoff:945, session_exit:950};
+export const researchDefaults = Object.freeze({
+  orb_breakout: Object.freeze({...researchCommon, strategy:"orb_breakout", orb_minutes:30, method:"A", breakout_buffer_points:0}),
+  orb_retest: Object.freeze({...researchCommon, strategy:"orb_retest", entry_cutoff:720}),
+  choch_fvg: Object.freeze({...researchCommon, strategy:"choch_fvg", htf_minutes:60, motivation_percent:50, entry_percent:50}),
+});
+const researchKeys = ["strategy","confirmation_minutes","stop_buffer_points","entry_cutoff","session_exit","risk_usd"];
 export const originalFibDefaults = Object.freeze({...fibDefaults,strategy:"orb_fib_original",
   risk_percent:1,risk_usd:1000,entry_cutoff:720,session_exit:960});
 
@@ -32,7 +41,9 @@ export function validateBacktestParameters(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Backtest parameters are required");
   const original = input.strategy === "orb_fib_original";
   const fib = original || input.strategy === "orb_fib";
-  const keys = original ? [...baseKeys,...fibKeys,"risk_usd"] : fib ? [...baseKeys, ...fibKeys] : baseKeys;
+  const research = Object.hasOwn(researchDefaults,input.strategy);
+  const breakout = input.strategy === "orb_breakout", choch = input.strategy === "choch_fvg";
+  const keys = research ? [...baseKeys,...researchKeys,...(breakout?["breakout_buffer_points"]:choch?["htf_minutes","motivation_percent","entry_percent"]:[])] : original ? [...baseKeys,...fibKeys,"risk_usd"] : fib ? [...baseKeys, ...fibKeys] : baseKeys;
   if (Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key))) {
     return fail("Unexpected or missing backtest parameters");
   }
@@ -59,12 +70,21 @@ export function validateBacktestParameters(input) {
       || !Number.isInteger(input.slippage_points * 4)) {
     return fail("Slippage must be 0 to 1000 points in 0.25 steps");
   }
-  if (original && (!finite(input.risk_usd) || input.risk_usd <= 0 || input.risk_usd > 1e12 || input.risk_percent !== 1)) return fail("Invalid fixed dollar risk");
+  if ((original || research) && (!finite(input.risk_usd) || input.risk_usd <= 0 || input.risk_usd > 1e12 || input.risk_percent !== 1)) return fail("Invalid fixed dollar risk");
   if (fib) {
     if (![1,5,15].includes(input.confirmation_minutes) || input.orb_minutes % input.confirmation_minutes) return fail("Confirmation timeframe must divide opening range");
     if (!finite(input.fib_percent) || input.fib_percent <= 0 || input.fib_percent >= 100) return fail("Fibonacci percentage must be between 0 and 100");
     if (!finite(input.stop_buffer_points) || input.stop_buffer_points <= 0 || input.stop_buffer_points > 1000 || !Number.isInteger(input.stop_buffer_points*4)) return fail("Stop buffer must be 0.25 to 1000 in 0.25 steps");
     if (!Number.isInteger(input.entry_cutoff) || !Number.isInteger(input.session_exit) || !(570+input.orb_minutes+input.confirmation_minutes < input.entry_cutoff && input.entry_cutoff < input.session_exit && input.session_exit <= (original ? 960 : 950))) return fail("Entry cutoff must follow confirmation and precede exit (latest 16:00 original; 15:50 other profiles)");
+  }
+  if (research) {
+    if (!breakout && input.method !== "B") return fail("This profile requires candle confirmation");
+    if (!(breakout?[1,5,15,30]:[1,5,15]).includes(input.confirmation_minutes) || input.orb_minutes % input.confirmation_minutes) return fail("Confirmation timeframe must divide opening range");
+    if (!finite(input.stop_buffer_points) || input.stop_buffer_points < 0.25 || input.stop_buffer_points > 1000 || !Number.isInteger(input.stop_buffer_points*4)) return fail("Stop buffer must be 0.25 to 1000 in 0.25 steps");
+    if (breakout && (!finite(input.breakout_buffer_points) || input.breakout_buffer_points < 0 || input.breakout_buffer_points > 1000 || !Number.isInteger(input.breakout_buffer_points*4))) return fail("Breakout buffer must be 0 to 1000 in 0.25 steps");
+    if (choch && (input.orb_minutes!==15 || input.confirmation_minutes!==5 || ![15,30,60,120,240].includes(input.htf_minutes) || ![input.motivation_percent,input.entry_percent].every(v=>finite(v)&&v>0&&v<100))) return fail("Invalid HTF or FVG retracement");
+    const earliest = choch?600:570+input.orb_minutes+(breakout?(input.method==="B"?input.confirmation_minutes:0):2*input.confirmation_minutes);
+    if (!Number.isInteger(input.entry_cutoff) || !Number.isInteger(input.session_exit) || !(earliest<input.entry_cutoff && input.entry_cutoff<input.session_exit && input.session_exit<=950)) return fail("Entry cutoff must follow confirmation and precede exit (latest 15:50 NY)");
   }
   return { ok: true, value: Object.fromEntries(keys.map(key => [key, input[key]])) };
 }

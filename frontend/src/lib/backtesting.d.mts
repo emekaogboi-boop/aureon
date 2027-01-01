@@ -1,5 +1,6 @@
 export type BacktestParameters = {
-  strategy?: "orb_fib" | "orb_fib_original"; risk_usd?: number; confirmation_minutes?: number; fib_percent?: number;
+  strategy?: "orb_fib" | "orb_fib_original" | "orb_breakout" | "orb_retest" | "choch_fvg"; risk_usd?: number; confirmation_minutes?: number; fib_percent?: number;
+  breakout_buffer_points?: number; htf_minutes?: number; motivation_percent?: number; entry_percent?: number;
   stop_buffer_points?: number; entry_cutoff?: number; session_exit?: number;
   start_date: string; end_date: string; orb_minutes: 5 | 15 | 30; method: "A" | "B";
   starting_balance: number; risk_percent: number; reward_risk: number; commission_percent: number;
@@ -40,6 +41,8 @@ export type BacktestTrade = {
 export const fibEngine: string;
 export const originalFibEngine: string;
 export const mnqProxyEngine: string;
+export const structureEngine: string;
+export const researchDefaults: Readonly<Record<"orb_breakout" | "orb_retest" | "choch_fvg", Readonly<Partial<BacktestParameters>>>>;
 export const originalFibDefaults: Readonly<Partial<BacktestParameters>>;
 export const fibDefaults: Readonly<Pick<BacktestParameters, "strategy" | "orb_minutes" | "method" | "reward_risk" | "confirmation_minutes" | "fib_percent" | "stop_buffer_points" | "entry_cutoff" | "session_exit">>;
 export const backtestDefaults: Readonly<BacktestParameters>;
