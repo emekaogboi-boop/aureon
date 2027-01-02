@@ -319,3 +319,81 @@ svg { flex-shrink: 0; }
 .au-market-rules .au-input { display: block; margin-top: 6px; min-width: 0; max-width: 100%; }
 .au-market-rules .au-input option { background: var(--raised); color: var(--text); }
 .au-market-rules label { min-width: 0; overflow-wrap: anywhere; }
+
+/* Accounts & risk: profile, shared limits, and per-market controls. */
+.au-settings, .au-settings-runtime { gap: 16px; }
+.au-settings-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.au-settings-heading h2 { font-size:17px; font-weight:690; letter-spacing:-.02em; margin:0; }
+.au-settings-heading p { margin:4px 0 0; }
+.au-registration-form { border-top:1px solid var(--border); padding-top:16px; margin-top:16px; }
+.au-account-summary { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr); gap:16px; }
+.au-account-summary > div { display:grid; gap:6px; min-width:0; }
+.au-account-summary strong { font-size:14px; overflow-wrap:anywhere; }
+.au-settings-disclosure { border:0; border-top:1px solid var(--border); padding:12px 0 0; margin-top:12px; }
+.au-settings-disclosure summary, .au-strategy-details summary { cursor:pointer; font-size:12px; font-weight:600; color:var(--muted); line-height:1.5; overflow-wrap:anywhere; }
+.au-settings-disclosure summary svg { display:inline; vertical-align:middle; margin-right:5px; }
+.au-settings-disclosure[open] > summary { color:var(--text); margin-bottom:12px; }
+.au-disclosure-content { margin-top:12px; }
+.au-settings fieldset { border:0; padding:0; min-width:0; margin:0; }
+.au-risk-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.au-risk-reference { align-items:end; }
+.au-news-grid { display:grid; grid-template-columns:1.8fr minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+.au-market-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:14px; }
+.au-market-grid .au-card-head { margin-bottom:12px; }
+.au-settings-strategies, .au-settings-portfolio { display:grid; gap:9px; min-width:0; }
+.au-settings-strategies > .au-settings-disclosure { margin-top:0; }
+.au-setting-strategy { border:1px solid var(--border); border-radius:9px; padding:12px; background:var(--raised); min-width:0; }
+.au-setting-strategy-top { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.au-setting-strategy-top > div { display:grid; gap:3px; min-width:0; }
+.au-setting-strategy-top strong { font-size:13px; font-weight:650; }
+.au-strategy-details { padding-top:7px; }
+.au-strategy-fields { padding-top:10px; }
+.au-monitor-row { display:grid; grid-template-columns: minmax(0,1fr) 105px; gap:12px; align-items:center; }
+.au-monitor-row > p { grid-column:1/-1; }
+.au-monitor-risk { font-size:11px; }
+.au-monitor-risk input { min-height:34px; }
+.au-switch { position:relative; display:inline-flex; flex:none; width:39px; height:23px; cursor:pointer; }
+.au-switch input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+.au-switch span { width:100%; height:100%; background:var(--border); border-radius:999px; border:1px solid var(--subtle); transition:background .15s; pointer-events:none; }
+.au-switch span:after { content:""; position:absolute; top:4px; left:4px; width:15px; height:15px; border-radius:50%; background:var(--muted); transition:transform .15s; }
+.au-switch input:checked + span { background:var(--accent-strong); border-color:var(--accent-strong); }
+.au-switch input:checked + span:after { transform:translateX(16px); background:#fff; }
+.au-switch input:focus-visible + span { outline:2px solid var(--accent); outline-offset:3px; }
+.au-switch input:disabled + span { opacity:.5; }
+.au-settings-actions { display:grid; gap:14px; }
+.au-settings-actions .au-actions { flex-wrap:wrap; }
+@media(max-width:1080px) { .au-risk-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .au-monitor-row { grid-template-columns:1fr; gap:8px; } .au-monitor-risk { grid-template-columns:1fr 90px; align-items:center; } }
+@media(max-width:760px) { .au-market-grid,.au-news-grid {grid-template-columns:1fr;} .au-account-summary {grid-template-columns:1fr 1fr;} .au-risk-grid {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:390px) { .au-risk-grid,.au-account-summary {grid-template-columns:1fr;} .au-settings-actions .au-btn {width:100%;} }
+
+/* Calendar distinct from the existing journal list; scroll only the calendar at small widths. */
+.au-calendar-toolbar { display:flex; justify-content:space-between; align-items:center; gap:15px; flex-wrap:wrap; margin-bottom:12px; }
+.au-calendar-month { display:flex; align-items:center; gap:12px; }
+.au-calendar-month h3 { font-size:17px; font-weight:700; min-width:130px; text-align:center; }
+.au-calendar-total { display:grid; gap:3px; text-align:right; }
+.au-calendar-total strong { font-size:21px; font-variant-numeric:tabular-nums; }
+.au-calendar-status { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:12px; }
+.au-calendar-scroll { overflow-x:auto; padding-bottom:4px; }
+.au-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(96px,1fr)) minmax(124px,1.14fr); min-width:840px; gap:6px; }
+.au-calendar-week { display:contents; }
+.au-calendar-dayname { padding:5px 7px; text-align:center; font-size:11px; font-weight:650; color:var(--muted); }
+.au-calendar-day,.au-calendar-week-total,.au-calendar-empty { min-height:87px; border:1px solid var(--border); border-radius:8px; padding:9px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; min-width:0; }
+.au-calendar-empty { border-color:transparent; background:transparent; }
+.au-calendar-day,.au-calendar-week-total { background:var(--raised); }
+.au-calendar-day { cursor:pointer; color:var(--text); }
+.au-calendar-day:hover,.au-calendar-day[aria-pressed=true] { border-color:var(--accent); }
+.au-calendar-day:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.au-calendar-date { font-size:11px; color:var(--muted); font-weight:650; }
+.au-calendar-day strong,.au-calendar-week-total strong { font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.au-calendar-day small,.au-calendar-week-total small,.au-calendar-no-trades { font-size:10px; color:var(--muted); }
+.au-calendar-win { background:var(--positive-soft); border-color:var(--positive); }
+.au-calendar-win strong { color:var(--positive); }
+.au-calendar-loss { background:var(--negative-soft); border-color:var(--negative); }
+.au-calendar-loss strong { color:var(--negative); }
+.au-calendar-week-total { justify-content:center; }
+.au-calendar-detail { margin-top:15px; border-top:1px solid var(--border); padding-top:12px; }
+.au-calendar-foot { margin-top:10px; }
+@media(max-width:760px) { .au-calendar-total { text-align:left; } .au-calendar-grid { min-width:780px; grid-template-columns:repeat(7,minmax(85px,1fr)) minmax(105px,1.15fr); } }
+@media(min-width:761px) {
+  .au-market-grid > .au-card:first-child { grid-row:span 3; }
+}

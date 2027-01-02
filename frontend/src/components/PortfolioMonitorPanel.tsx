@@ -22,17 +22,19 @@ export default function PortfolioMonitorPanel({profileId,revision,armed,snapshot
  const total=keys.reduce((sum,k)=>sum+(value[k].enabled?value[k].risk_pct:0),0);
  const invalid=keys.some(k=>!Number.isFinite(value[k].risk_pct)||value[k].risk_pct<.01||value[k].risk_pct>10||value[k].enabled&&value[k].risk_pct>Math.min(accountRisk,dailyCap))||total>Math.min(dailyCap,openCap)+1e-9;
  function edit(k:Name,r:Partial<Rule>){onChange({...value,[k]:{...value[k],...r}})}
- return <section className="au-info-box">
-   <div className="au-row"><h3>Nasdaq portfolio</h3><Tag tone="neutral">Monitor only</Tag></div>
+ return <section className="au-settings-portfolio">
+   <div className="au-row"><Tag tone="neutral">Monitor only</Tag></div>
    <p className="au-muted au-small">Uses the existing account settings and news guard. No MT5 orders are submitted.</p>
    <p className="au-small">{armed?"Disarm existing execution before validating this portfolio.":dirty?"Save settings before the next scan.":valid?snapshot.status.replaceAll("_"," "):"Waiting for a verified portfolio bridge heartbeat."}</p>
    {valid&&<p className="au-small">{snapshot.symbol??"No Nasdaq symbol"} · News: {snapshot.news_clear?"clear":"blocked"} · Balance: {snapshot.balance?.toFixed(2)??"—"} · Equity: {snapshot.equity?.toFixed(2)??"—"}</p>}
-   <div className="au-grid-3">{keys.map(k=>{
+   <div className="au-settings-strategies">{keys.map(k=>{
      const sig=valid?snapshot.strategies?.[k]:null;
-     return <div key={k} className="au-strategy"><h4>{names[k]}</h4>
-      <label className="au-row au-small"><input type="checkbox" checked={value[k].enabled} disabled={disabled||armed} onChange={e=>edit(k,{enabled:e.target.checked})}/>Monitor strategy</label>
-      <label className="au-small">Research risk (%)<input className="au-input" type="number" min={.01} max={10} step={.01} value={Number.isFinite(value[k].risk_pct)?value[k].risk_pct:""} disabled={disabled||armed} onChange={e=>edit(k,{risk_pct:e.target.valueAsNumber})}/></label>
-      <p className="au-small">{!value[k].enabled?"Off":sig?.state?.replaceAll("_"," ")??"Waiting for verified data"}{sig?.direction?" · "+sig.direction:""}</p>{sig?.reason&&<p className="au-muted au-small">{sig.reason}</p>}</div>;
+     return <div key={k} className="au-setting-strategy au-monitor-row">
+      <div className="au-setting-strategy-top"><div><strong>{names[k]}</strong><span className="au-muted au-small">{!value[k].enabled?"Off":sig?.state?.replaceAll("_"," ")??"Waiting for verified data"}{sig?.direction?" · "+sig.direction:""}</span></div>
+      <label className="au-switch"><input type="checkbox" role="switch" aria-label={"Monitor "+names[k]} checked={value[k].enabled} disabled={disabled||armed} onChange={e=>edit(k,{enabled:e.target.checked})}/><span aria-hidden="true"/></label></div>
+      <label className="au-field au-monitor-risk">Research risk (%)<input className="au-input" type="number" min={.01} max={10} step={.01} value={Number.isFinite(value[k].risk_pct)?value[k].risk_pct:""} disabled={disabled||armed} onChange={e=>edit(k,{risk_pct:e.target.valueAsNumber})}/></label>
+      {sig?.reason&&<p className="au-muted au-small">{sig.reason}</p>}
+     </div>;
    })}</div>
    <p className="au-small">Combined research risk: {Number.isFinite(total)?total.toFixed(2):"—"}% · Account limit: {Math.min(openCap,dailyCap)}%</p>
    {invalid&&<p role="alert">Each enabled strategy must fit the per-trade limit, and combined risk must fit both daily and open-risk limits.</p>}

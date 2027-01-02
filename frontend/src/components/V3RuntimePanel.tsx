@@ -4,7 +4,7 @@ import {Panel,Tag,ErrorBanner} from "@/src/components/ui";
 import {profileQuery,secureFetch,type AccountProfile} from "@/src/lib/supabase";
 import AccountSizePlanner from "@/src/components/AccountSizePlanner";
 import MarketRulesEditor from "@/src/components/MarketRulesEditor";
-import {defaultRules,type MarketRules} from "@/src/lib/strategy-settings";
+import {defaultRules,markets,type MarketRules} from "@/src/lib/strategy-settings";
 import PortfolioMonitorPanel,{defaultPortfolio,type PortfolioSettings,type PortfolioSnapshot} from "@/src/components/PortfolioMonitorPanel";
 type Config={risk_pct:number;daily_loss_pct:number;max_dd_pct:number;max_open_risk_pct:number;dd_mode:string;dd_enabled:boolean;max_spread_points:number;max_crypto_spread_points:number;news_enabled:boolean;news_flatten:boolean;news_pre_minutes:number;news_post_minutes:number;trade_cap:number;cooldown_minutes:number;session_start:string;session_end:string;enabled_symbols:string[];market_rules:MarketRules;broker_mode:string;nasdaq_portfolio?:PortfolioSettings};
 function defaults(p:AccountProfile):Config{const practice=p.category==="PERSONAL_DEMO";return{risk_pct:practice?1:p.risk_pct,daily_loss_pct:practice?10:p.daily_loss_pct,max_dd_pct:practice?10:(p.max_dd_pct||5),max_open_risk_pct:practice?10:3,dd_mode:p.dd_mode,dd_enabled:true,max_spread_points:500,max_crypto_spread_points:5000,news_enabled:true,news_flatten:true,news_pre_minutes:5,news_post_minutes:5,trade_cap:practice?0:2,cooldown_minutes:practice?0:30,session_start:"00:00",session_end:"23:59",enabled_symbols:[],market_rules:defaultRules(),broker_mode:p.category==="PERSONAL_LIVE"?"REAL":"DEMO"};}
@@ -28,27 +28,62 @@ export default function V3RuntimePanel(){
  const privateMode=profile.category!=="PERSONAL_DEMO";
  const monitorOnly=!!config.nasdaq_portfolio||verify?.portfolio?.mode==="MONITOR_ONLY";
  const canArm=!monitorOnly&&!!runtime&&!dirty&&verify?.verified===true&&verify.v3_config_valid===true&&verify.v3_revision===runtime.revision&&(!privateMode||phrase==="I_ACCEPT_LIVE_RISK");
- function num(label:string,k:keyof Config,min:number,max:number,step=1){return <label className="au-small">{label}<input className="au-input" type="number" value={Number(config![k])} min={min} max={max} step={step} onChange={e=>change({[k]:e.target.valueAsNumber})}/></label>}
+ function num(label:string,k:keyof Config,min:number,max:number,step=1){return <label className="au-field">{label}<input className="au-input" type="number" value={Number.isFinite(Number(config![k]))?Number(config![k]):""} min={min} max={max} step={step} onChange={e=>change({[k]:e.target.valueAsNumber})}/></label>}
  function chk(label:string,k:keyof Config){return <label className="au-row au-small"><input type="checkbox" checked={Boolean(config![k])} disabled={k==="dd_enabled"&&privateMode} onChange={e=>change({[k]:e.target.checked})}/>{label}</label>}
- return <Panel title="Execution settings" description="Per-account runtime settings; saving disarms entries." actions={<Tag tone={runtime?.armed?"good":"neutral"}>{runtime?.armed?"Arm requested":"Off"}</Tag>}>
-  <ErrorBanner message={error}/><div className="au-stack">
-   <div className="au-grid-3">{num("Risk per trade (%)","risk_pct",.01,10,.01)}{num("Daily loss limit (%)","daily_loss_pct",.1,99.9,.1)}{num("Overall drawdown (%)","max_dd_pct",.1,99.9,.1)}{num("Combined open risk (%)","max_open_risk_pct",.1,100,.1)}
-   <label className="au-small">Overall drawdown reference<select className="au-input" value={config.dd_mode} onChange={e=>change({dd_mode:e.target.value})}><option value="STATIC">Fixed</option><option value="TRAILING_HWM">Intraday high-water equity</option><option value="EOD_TRAILING">End-of-day balance high-water</option></select></label>
-   {chk("Overall drawdown protection","dd_enabled")}
-   <label className="au-small">Broker account type<select className="au-input" value={config.broker_mode} disabled={profile.category.startsWith("PERSONAL")} onChange={e=>change({broker_mode:e.target.value})}><option value="DEMO">Practice</option><option value="REAL">Real</option><option value="CONTEST">Contest</option></select></label>
-   {num("Spread points","max_spread_points",1,100000)}{num("Crypto spread points","max_crypto_spread_points",1,100000)}{num("Daily trade cap (0 unlimited)","trade_cap",0,1000)}{num("Cooldown (minutes)","cooldown_minutes",0,1440)}
-   <label className="au-small">Account session start (UTC)<input className="au-input" type="time" value={config.session_start} onChange={e=>change({session_start:e.target.value})}/></label>
-   <label className="au-small">Account session end (UTC)<input className="au-input" type="time" value={config.session_end} onChange={e=>change({session_end:e.target.value})}/></label>
-   </div>
-   <label className="au-small">Allowed broker symbols (comma separated; blank = attached symbols)<input className="au-input" value={config.enabled_symbols.join(",")} onChange={e=>change({enabled_symbols:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)})}/></label><h3>News guard</h3><div className="au-grid-3">{chk("High-impact news protection","news_enabled")}{chk("Flatten during blackout","news_flatten")}{num("Minutes before","news_pre_minutes",5,120)}{num("Minutes after","news_post_minutes",5,120)}</div>
-   {profile.category!=="PERSONAL_LIVE"&&<PortfolioMonitorPanel profileId={profile.id} revision={runtime?.revision} armed={runtime?.armed===true} snapshot={verify?.verified===true?verify.portfolio:null} value={config.nasdaq_portfolio??defaultPortfolio()} disabled={busy} dirty={dirty} onChange={nasdaq_portfolio=>change({nasdaq_portfolio})} accountRisk={config.risk_pct} dailyCap={config.daily_loss_pct} openCap={config.max_open_risk_pct}/>}
-   <AccountSizePlanner key={profile.id} profileId={profile.id} config={config}/>
-   <MarketRulesEditor value={config.market_rules} onChange={market_rules=>change({market_rules})} disabled={busy}/>
-   <button type="button" className="au-btn au-btn-primary" disabled={busy} onClick={()=>command("save")}>Save settings &amp; disarm</button>
-   {privateMode&&!monitorOnly&&<label className="au-small">To authorize live/prop, type I_ACCEPT_LIVE_RISK<input className="au-input" value={phrase} onChange={e=>setPhrase(e.target.value)}/></label>}
-   <div className="au-actions"><button className="au-btn au-btn-primary" disabled={busy||runtime?.armed||!canArm} onClick={()=>command("arm")}>{monitorOnly?"Monitor only — entry release off":"Request arm"}</button><button className="au-btn au-btn-danger" disabled={busy} onClick={()=>command("disarm")}>Disarm entries</button></div>
-   {notice&&<p role="status">{notice}</p>}
-  </div>
- </Panel>;
+ const showPortfolio=profile.category!=="PERSONAL_LIVE";
+ const marketNames={NASDAQ100:"Nasdaq",XAUUSD:"Gold",BTCUSD:"Bitcoin",EURUSD:"EUR/USD"};
+ return <div className="au-page au-settings-runtime">
+  <ErrorBanner message={error}/>
+  <Panel title="Risk limits" description="Shared across this account’s strategies." actions={<Tag tone={runtime?.armed?"good":"neutral"}>{runtime?.armed?"Arm requested":"Entries off"}</Tag>}>
+    <fieldset disabled={busy} className="au-stack">
+      <div className="au-grid-4 au-risk-grid">
+        {num("Risk per trade (%)","risk_pct",.01,10,.01)}{num("Daily loss limit (%)","daily_loss_pct",.1,99.9,.1)}
+        {num("Overall drawdown (%)","max_dd_pct",.1,99.9,.1)}{num("Max combined open risk (%)","max_open_risk_pct",.1,100,.1)}
+      </div>
+      <div className="au-grid-2 au-risk-reference">
+        <label className="au-field">Drawdown reference<select className="au-input" value={config.dd_mode} onChange={e=>change({dd_mode:e.target.value})}><option value="STATIC">Fixed</option><option value="TRAILING_HWM">Intraday high-water equity</option><option value="EOD_TRAILING">End-of-day balance high-water</option></select></label>
+        {chk("Overall drawdown protection","dd_enabled")}
+      </div>
+      <details className="au-settings-disclosure">
+        <summary>Advanced account settings &amp; risk preview</summary>
+        <div className="au-stack au-disclosure-content">
+          <div className="au-grid-3">
+            <label className="au-field">Broker account type<select className="au-input" value={config.broker_mode} disabled={profile.category.startsWith("PERSONAL")} onChange={e=>change({broker_mode:e.target.value})}><option value="DEMO">Practice</option><option value="REAL">Real</option><option value="CONTEST">Contest</option></select></label>
+            {num("Spread points","max_spread_points",1,100000)}{num("Crypto spread points","max_crypto_spread_points",1,100000)}
+            {num("Daily trade cap (0 unlimited)","trade_cap",0,1000)}{num("Cooldown (minutes)","cooldown_minutes",0,1440)}
+            <label className="au-field">Account session start (UTC)<input className="au-input" type="time" value={config.session_start} onChange={e=>change({session_start:e.target.value})}/></label>
+            <label className="au-field">Account session end (UTC)<input className="au-input" type="time" value={config.session_end} onChange={e=>change({session_end:e.target.value})}/></label>
+          </div>
+          <label className="au-field">Allowed broker symbols (comma separated; blank = attached symbols)<input className="au-input" value={config.enabled_symbols.join(",")} onChange={e=>change({enabled_symbols:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)})}/></label>
+          <AccountSizePlanner key={profile.id} profileId={profile.id} config={config} plannedSize={profile.planned_account_size}/>
+        </div>
+      </details>
+    </fieldset>
+  </Panel>
+  <Panel title="News protection" description="Applies to all strategies on this account." actions={<Tag tone={config.news_enabled?"good":"neutral"}>{config.news_enabled?"Enabled":"Off"}</Tag>}>
+    <fieldset disabled={busy} className="au-news-grid">
+      <div className="au-stack">{chk("High-impact news protection","news_enabled")}{chk("Close positions during blackout","news_flatten")}</div>
+      {num("Minutes before","news_pre_minutes",5,120)}{num("Minutes after","news_post_minutes",5,120)}
+    </fieldset>
+  </Panel>
+  <section className="au-stack">
+    <div className="au-settings-heading"><div><h2>Strategies by market</h2><p className="au-small au-muted">Each market has its own strategy controls.</p></div></div>
+    <div className="au-market-grid">
+      {markets.map(m=><Panel key={m} title={marketNames[m]} description={m}>
+        <div className="au-stack">
+        {m==="NASDAQ100"&&showPortfolio&&<PortfolioMonitorPanel profileId={profile.id} revision={runtime?.revision} armed={runtime?.armed===true} snapshot={verify?.verified===true?verify.portfolio:null} value={config.nasdaq_portfolio??defaultPortfolio()} disabled={busy} dirty={dirty} onChange={nasdaq_portfolio=>change({nasdaq_portfolio})} accountRisk={config.risk_pct} dailyCap={config.daily_loss_pct} openCap={config.max_open_risk_pct}/>}
+        <MarketRulesEditor market={m} value={config.market_rules} onChange={market_rules=>change({market_rules})} disabled={busy} portfolioShown={m==="NASDAQ100"&&showPortfolio}/>
+        </div>
+      </Panel>)}
+    </div>
+  </section>
+  <section className="au-card au-settings-actions">
+    <div className="au-settings-heading"><div><h2>Execution control</h2><p className="au-small au-muted">{dirty?"Unsaved changes. Save to apply and disarm.":monitorOnly?"Nasdaq portfolio is monitoring only. Entry release remains off.":"Saving settings disarms new entries. Arm requires a verified MT5 heartbeat."}</p></div><Tag tone={runtime?.armed?"good":"neutral"}>{runtime?.armed?"Arm requested":"Entries off"}</Tag></div>
+    {privateMode&&!monitorOnly&&<label className="au-field">To authorize live/prop, type I_ACCEPT_LIVE_RISK<input className="au-input" value={phrase} disabled={busy} onChange={e=>setPhrase(e.target.value)}/></label>}
+    <div className="au-actions"><button type="button" className="au-btn au-btn-primary" disabled={busy} onClick={()=>command("save")}>Save settings &amp; disarm</button>
+      <button className="au-btn" disabled={busy||runtime?.armed||!canArm} onClick={()=>command("arm")}>{monitorOnly?"Monitor only — entry release off":"Request arm"}</button>
+      <button className="au-btn au-btn-danger" disabled={busy} onClick={()=>command("disarm")}>Disarm entries</button></div>
+    {notice&&<p role="status">{notice}</p>}
+  </section>
+ </div>;
 }
-

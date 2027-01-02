@@ -77,6 +77,7 @@ export interface AccountProfile {
   dd_mode: string;
   entry_release_enabled: boolean;
   v3_runtime?:boolean;
+  planned_account_size?: number | null;
   risk_config_revision?: number;
 }
 
