@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Plus, ChevronDown } from "lucide-react";
 import { secureFetch, type AccountProfile } from "@/src/lib/supabase";
 import { ErrorBanner } from "@/src/components/ui";
 
-export default function AccountRegistration({ available }: { available: boolean }) {
+export default function AccountRegistration({ available, children }: { available: boolean; children?: ReactNode }) {
   const [open,setOpen]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState("");
   const [label,setLabel]=useState(""), [category,setCategory]=useState<AccountProfile["category"]>("PROP_EVALUATION");
   const [login,setLogin]=useState(""), [server,setServer]=useState(""), [size,setSize]=useState("");
@@ -28,6 +28,7 @@ export default function AccountRegistration({ available }: { available: boolean 
       <div><h2>Trading accounts</h2><p className="au-muted au-small">Add a personal or prop firm profile, then connect its MT5 terminal.</p></div>
       <button className="au-btn au-btn-primary" type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?<ChevronDown size={16}/>:<Plus size={16}/>} {open?"Close":"Add account"}</button>
     </div>
+    {children}
     {open&&<form onSubmit={submit} className="au-registration-form au-stack">
       {!available&&<div className="au-notice">Account registration requires the secure database update. Existing accounts and settings are unaffected.</div>}
       <div className="au-grid-2">

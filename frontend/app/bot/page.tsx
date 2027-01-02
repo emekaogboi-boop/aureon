@@ -96,7 +96,7 @@ export default function ExecutionOverview() {
       <Metric label="Open positions" value={number(status?.open_positions, 0)} icon={<Layers size={17} />} detail={metricsNote} />
     </div>
     <div className="au-grid-hero">
-      <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className="au-gate" actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
+      <Panel title="Execution gate" icon={<ShieldCheck size={18} />} className={"au-gate au-gate-"+meta.tone} actions={<Tag tone={meta.tone} dot>{gate === "ARMED" ? "Reported armed" : gate === "PAUSED" ? "Paused" : meta.title}</Tag>}>
         <div className="au-gate-status">{!account ? "Awaiting account" : !releaseEligible ? "Execution locked" : meta.title}</div>
         <p className="au-gate-description">{validationLock ? "Execution is not configured. Monitoring remains available." : !releaseEligible ? "Execution release is locked for this profile. Review the execution settings for this account." : meta.text}</p>
         <dl className="au-grid-2" style={{ marginTop: 18, gap: 9 }}>
@@ -125,8 +125,8 @@ export default function ExecutionOverview() {
         <p className="au-small au-muted" style={{ marginTop: 10 }}>Review the configured limits and broker validation in Accounts & risk.</p>
       </Panel>
     </div>
-    <LiveSetupRadarPanel profileId={profileId} />
     <TradeCalendar profileId={profileId}/>
+    <LiveSetupRadarPanel profileId={profileId} />
     <div className="au-grid-hero">
       <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description={tradesSource==="broker_journal" ? "Reconciled broker records · realized P&L including linked costs" : "Legacy archive · not verified for performance analysis"}>
         <details className="au-settings-disclosure"><summary>Show recently recorded trades</summary>
