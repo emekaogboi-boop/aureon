@@ -45,7 +45,7 @@ export default function TradeCalendar({profileId}:{profileId:string}){
    </div>
    <div className="au-calendar-scroll">
      <div className="au-calendar-grid" role="group" aria-label={title+" trade results"}>
-       {names.map(name=><div className="au-calendar-dayname" key={name}>{name}</div>)}<div className="au-calendar-dayname">Week net</div>
+       {names.map(name=><div className="au-calendar-dayname" key={name}>{name}</div>)}<div className="au-calendar-dayname au-calendar-weekname">Week net</div>
        {weeks.map((w,i)=><div className="au-calendar-week" key={i}>
          {w.days.map((d,j)=>!d?<div className="au-calendar-empty" key={j}/>:<button type="button" key={d.key} aria-pressed={selected===d.key} aria-label={d.key+", "+d.count+" closed positions, "+fmt(d.net,d.currency)} className={"au-calendar-day "+(d.net===null?"":d.net>0?"au-calendar-win":d.net<0?"au-calendar-loss":"au-calendar-flat")} onClick={()=>setSelected(d.key)}>
            <span className="au-calendar-date">{d.day}</span>{d.count>0?<><strong>{fmt(d.net,d.currency)}</strong><small>{d.wins} W · {d.losses} L</small><small>{d.count} {d.count===1?"trade":"trades"}</small></>:<span className="au-calendar-no-trades">{scoped?.complete&&d.key<=new Date().toISOString().slice(0,10)?"No closes":"—"}</span>}

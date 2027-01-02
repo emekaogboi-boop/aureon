@@ -55,7 +55,8 @@ test("light and dark palette semantic text pairs meet 4.5:1 contrast", () => {
     for (const [fg,bg] of [["text","page"],["text","surface"],["muted","surface"],["muted","raised"],["accent","accent-soft"],["negative","negative-soft"],["positive","positive-soft"],["nav-text","nav"],["subtle","raised"]]) {
       assert.ok(ratio(palette[fg],palette[bg])>=4.5,fg+"/"+bg+" "+ratio(palette[fg],palette[bg]));
     }
-    assert.ok(ratio("#ffffff",palette["accent-strong"])>=4.5);
+    assert.ok(ratio(palette["accent-on"],palette["accent-strong"])>=4.5, "primary button text contrast");
+    assert.ok(ratio(palette["accent-on"],palette["accent-hover"])>=4.5, "hover button text contrast");
   }
 });
 test("both themes, responsive layout and reduced motion rules exist", () => {
@@ -64,3 +65,4 @@ test("both themes, responsive layout and reduced motion rules exist", () => {
   assert.match(css,/max-width: 680px/);
   assert.match(css,/prefers-reduced-motion: reduce/);
 });
+

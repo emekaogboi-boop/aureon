@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import AuthGate from "@/src/components/AuthGate";
 
@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   title: "Aureon — Multi-Asset Execution & Telemetry",
   description: "Account-scoped trading workspace for execution, setup monitoring and trade analysis.",
 };
+
+export const viewport: Viewport = { themeColor: "#091b2c" };
 
 export default function RootLayout({
   children,
