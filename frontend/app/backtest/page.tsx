@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import { Play, FlaskConical, ChartNoAxesCombined, Upload, ShieldCheck } from "lucide-react";
 import BacktestQueue from "@/src/components/BacktestQueue";
+import InitialBalanceResearch from "@/src/components/InitialBalanceResearch";
 import { runBacktest } from "@/src/lib/api";
 import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
@@ -137,7 +138,7 @@ function ResearchImports() {
 }
 
 export default function BacktestLab() {
-  return <div className="au-page"><BacktestQueue/><details className="au-info-box">
+  return <div className="au-page"><BacktestQueue/><InitialBalanceResearch/><details className="au-info-box">
     <summary style={{cursor:"pointer",fontWeight:650}}>Imported research reports and legacy tools</summary>
     <ResearchImports/>
   </details></div>;
