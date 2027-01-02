@@ -202,6 +202,13 @@ export function runtimePOST(req) {
   if(!["save","arm","disarm"].includes(input.action)||!Number.isSafeInteger(input.revision))throw new ApiError(400,"Invalid runtime command");
   if(input.action==="save"&&(!validateRuntime(input.config)||(profile.category!=="PERSONAL_DEMO"&&input.config.dd_enabled!==true)||
       profile.category==="PERSONAL_DEMO"&&input.config.broker_mode!=="DEMO"||profile.category==="PERSONAL_LIVE"&&input.config.broker_mode!=="REAL"))throw new ApiError(400,"Invalid strategy or risk settings");
+  if(input.action==="arm"){
+    const current=await runtimeRow(ctx,profile),verification=(await state(ctx,profile,"VERIFICATION"))?.payload;
+    if(Object.prototype.hasOwnProperty.call(current?.config??{},"nasdaq_portfolio")||verification?.portfolio?.mode==="MONITOR_ONLY")
+      throw new ApiError(403,"Nasdaq portfolio monitoring only; execution is not released");
+  }
+  if(input.action==="save"&&profile.category==="PERSONAL_LIVE"&&input.config?.nasdaq_portfolio)
+    throw new ApiError(403,"Nasdaq portfolio monitoring is limited to simulated accounts");
   const data=await sb("/rest/v1/rpc/aureon_v3_runtime_command",ctx.token,{method:"POST",body:JSON.stringify({
     p_profile:profile.id,p_revision:input.revision,p_action:input.action,p_config:input.action==="save"?input.config:null,p_phrase:input.phrase??""})});
   const runtime=Array.isArray(data)?data[0]:data;
@@ -366,4 +373,5 @@ export function journalGET(req) {
     return json({account:profile,rows:rows.slice(0,500),sync,days,truncated,complete});
   });
 }
+
 
