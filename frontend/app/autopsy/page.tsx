@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Search, Activity, ChevronDown } from "lucide-react";
 import { fetchAutopsy, type AutopsyItem } from "@/src/lib/api";
-import { Empty, ErrorBanner, PageHeader, Panel, RefreshButton, Tag, number } from "@/src/components/ui";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
+import { Empty, ErrorBanner, PageHeader, RefreshButton, Tag, number } from "@/src/components/ui";
 
 // Quote all fields and neutralize spreadsheet formula prefixes on export.
 function csvCell(value: unknown) {
@@ -50,7 +51,7 @@ export default function AutopsyPage() {
       <RefreshButton action={refresh} loading={loading} />
     </>} />
     <ErrorBanner message={error} />
-    <Panel title="Engine events" icon={<Activity size={17} />} actions={<Tag tone="blue">{filtered.length} events</Tag>}>
+    <CollapsiblePanel title="Engine events" icon={<Activity size={17} />} actions={<Tag tone="blue">{filtered.length} events</Tag>}>
       <div className="au-stack" style={{ marginBottom: 16 }}>
         <div className="au-actions">
           <label className="au-field" style={{flex:"1 1 260px"}}><span className="au-row"><Search size={14} />Search events</span><input className="au-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Symbol, event ID or reason" /></label>
@@ -59,7 +60,7 @@ export default function AutopsyPage() {
         </div>
       </div>
       {!filtered.length ? <Empty title={loading ? "Loading decisions" : "No matching events"} description={error ? "Diagnostic data could not be loaded." : "The selected account will show its reported engine events here."} /> :
-      <div className="au-table-wrap"><table className="au-table"><thead><tr><th>UTC timestamp</th><th>Instrument</th><th>Outcome</th><th>Reason</th><th className="au-numeric">Spread pts</th><th>Details</th></tr></thead><tbody>
+      <div className="au-table-wrap au-record-list" role="region" tabIndex={0} aria-label="Decision records"><table className="au-table"><thead><tr><th>UTC timestamp</th><th>Instrument</th><th>Outcome</th><th>Reason</th><th className="au-numeric">Spread pts</th><th>Details</th></tr></thead><tbody>
         {filtered.map(i => <tr key={i.id}><td className="au-small au-mono" style={{whiteSpace:"nowrap"}}>{i.timestamp}</td><td><strong>{i.symbol}</strong><div className="au-small au-muted">{i.timeframe}</div></td><td>{badge(i.action)}</td><td className="au-wrap">{i.reason}</td><td className="au-numeric">{number(i.spreadPts, 0)}</td><td><button aria-label={"View event " + i.id} aria-expanded={selected === i.id} className="au-btn au-icon-btn" onClick={() => setSelected(selected === i.id ? null : i.id)}><ChevronDown size={15} /></button></td></tr>)}
       </tbody></table></div>}
       {detail && <section className="au-info-box au-stack" style={{marginTop:14}}>
@@ -68,6 +69,7 @@ export default function AutopsyPage() {
         <dl className="au-grid-3"><div><dt>Timeframe</dt><dd>{detail.timeframe}</dd></div><div><dt>FVG size</dt><dd>{number(detail.fvgSizePts)} pts</dd></div><div><dt>Spread</dt><dd>{number(detail.spreadPts)} pts</dd></div></dl>
         <details><summary className="au-small" style={{cursor:"pointer", fontWeight:650}}>Raw recorded metadata</summary><pre className="au-mono au-small au-wrap" style={{whiteSpace:"pre-wrap", maxHeight:300, overflow:"auto", marginTop:10}}>{detail.details}</pre></details>
       </section>}
-    </Panel>
+    </CollapsiblePanel>
   </div>;
 }
+

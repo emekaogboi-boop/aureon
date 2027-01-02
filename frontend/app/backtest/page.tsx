@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, type FormEvent } from "react";
 import { Play, FlaskConical, ChartNoAxesCombined, Upload, ShieldCheck } from "lucide-react";
 import BacktestQueue from "@/src/components/BacktestQueue";
 import { runBacktest } from "@/src/lib/api";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, Tag, number, signed, resultTone } from "@/src/components/ui";
 import EquityCurve, { type CurvePoint } from "@/src/components/EquityCurve";
 import {parseResearchFile, researchStrategyName, type ResearchImport, type Coverage} from "@/src/lib/research-report.mjs";
@@ -121,9 +122,9 @@ function ResearchImports() {
         {period.limitations.map((line,i)=><p className="au-small au-negative" key={i} style={{marginTop:8}}>{line}</p>)}
       </Panel>
       <Panel title="Simulated marked equity" description="Daily observations · independent period, no compounded combination"><EquityCurve points={period.curve}/></Panel>
-      <Panel title="Recent simulated outcomes" description="Latest 30 closes in this imported period, separate from broker journal">
+      <CollapsiblePanel title="Recent simulated outcomes" description="Latest 30 closes in this imported period, separate from broker journal">
         {!period.recent_trades.length?<Empty title="No closed positions in this period"/>:<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Closed UTC</th><th>Side</th><th>Reason</th><th>Net P&L USD</th><th>Net R</th></tr></thead><tbody>{period.recent_trades.map((t,i)=><tr key={i}><td>{new Date(t.exit_ms).toISOString().slice(0,19).replace("T"," ")}</td><td>{t.direction}</td><td>{t.exit_reason.replaceAll("_"," ")}</td><td className={Number(t.net_pnl)>0?"au-positive":Number(t.net_pnl)<0?"au-negative":""}>{signed(t.net_pnl)}</td><td>{signed(t.net_r)}R</td></tr>)}</tbody></table></div>}
-      </Panel>
+      </CollapsiblePanel>
       <Panel title="Research assumptions and limitations"><p className="au-small">Broker assumptions: {report.config.specification_source}</p><p className="au-small">Historical calendar: {report.news_source??"Not supplied — price-only diagnostic"}</p><ul className="au-research-list">{report.limitations.map((l,i)=><li key={i}>{l}</li>)}</ul><p className="au-small au-muted au-wrap">Config SHA-256: {report.config_sha256}</p><p className="au-small au-muted au-wrap">Trade ledger SHA-256: {period.trade_file_sha256}</p></Panel>
     </>}
     {coverage&&<CoveragePanel data={coverage}/>}

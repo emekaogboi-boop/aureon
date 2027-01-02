@@ -68,3 +68,12 @@ test("sticky header and fixed mobile dock reserve device safe areas without chan
   assert.match(css,/\.au-shell\s*\{ display: grid; grid-template-columns: 230px/);
   assert.match(layout,/viewportFit: "cover"/);
 });
+test("mobile account picker uses only the account label and a native dropdown; logo is wordmark-free", () => {
+  const markup=renderNavigation("/bot");
+  const brand=markup.match(/<a[^>]*class="au-mobile-brand"[^>]*>(.*?)<\/a>/s)?.[1];
+  assert.equal(brand,"<span>Logo</span>");
+  assert.match(markup,/class="au-mobile-account-label" aria-hidden="true"><span>Practice QA<\/span>/);
+  assert.match(markup,/Prop QA — Prop evaluation · #654321/);
+  assert.match(css,/\.au-topbar \.au-account-select select\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0/);
+  assert.match(css,/\.au-topbar \.au-account-select small \{ display: none; \}/);
+});

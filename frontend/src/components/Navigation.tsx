@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LayoutDashboard, House, Radio, BookOpen, Activity, FlaskConical, Settings2, Lock, Wallet, LogOut, EllipsisVertical } from "lucide-react";
+import { LayoutDashboard, House, Radio, BookOpen, Activity, FlaskConical, Settings2, Lock, Wallet, LogOut, EllipsisVertical, ChevronDown } from "lucide-react";
 import type { AccountProfile } from "@/src/lib/supabase";
 import AureonLogo from "@/src/components/AureonLogo";
 import ThemeToggle from "@/src/components/ThemeToggle";
@@ -75,7 +75,7 @@ export default function Navigation({ profiles, selected, onSelect, onSignOut, er
     <div className="au-workspace">
       <header className="au-topbar">
         <div className="au-topbar-context">
-          <Link href="/bot" className="au-mobile-brand" aria-label="AUREON home" onClick={() => setOptionsOpen(false)}><AureonLogo className="au-brand-icon" /><span className="au-wordmark">AUREON</span></Link>
+          <Link href="/bot" className="au-mobile-brand" aria-label="AUREON home" onClick={() => setOptionsOpen(false)}><AureonLogo className="au-brand-icon" /></Link>
           <span className="au-page-context">Workspace / {title}</span>
         </div>
         <div className="au-toolbar">
@@ -85,7 +85,7 @@ export default function Navigation({ profiles, selected, onSelect, onSignOut, er
             <label><small>Viewing · {account ? categories[account.category] : "Account"}</small><select aria-label="Select trading account" value={selected} onChange={e => { setOptionsOpen(false); onSelect(e.target.value); }} disabled={!profiles.length}>
               {!profiles.length && <option value="">No assigned accounts</option>}
               {profiles.map(p => <option value={p.id} key={p.id}>{p.label} — {categories[p.category]} · #{p.mt5_login}</option>)}
-            </select></label>
+            </select><span className="au-mobile-account-label" aria-hidden="true"><span>{account?.label ?? "Select account"}</span><ChevronDown size={15}/></span></label>
           </div>
           <div ref={optionsRef} className="au-toolbar-options" data-open={optionsOpen}>
             <button ref={optionsTrigger} type="button" className="au-btn au-icon-btn au-mobile-options-trigger" aria-label="Workspace options" title="Workspace options" aria-expanded={optionsOpen} aria-controls="au-workspace-actions" onClick={() => setOptionsOpen(open => !open)}>
