@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Account-scoped trading workspace for execution, setup monitoring and trade analysis.",
 };
 
-export const viewport: Viewport = { themeColor: "#091b2c" };
+export const viewport: Viewport = { themeColor: "#091b2c", viewportFit: "cover" };
 
 export default function RootLayout({
   children,
