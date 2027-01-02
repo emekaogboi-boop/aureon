@@ -110,6 +110,7 @@ svg { flex-shrink: 0; }
 .au-nav a[aria-current="page"] { background: var(--nav-active); color: #61e5f5; font-weight: 650; }
 .au-nav a[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--brand-cyan); }
 .au-nav a svg { width: 18px; height: 18px; }
+.au-desktop-nav-icon { display: grid; place-items: center; flex: none; }
 .au-sidebar-foot { margin-top: auto; padding: 14px 8px 0; border-top: 1px solid var(--nav-border); }
 .au-sandbox { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #b8cbdc; font-weight: 600; }
 .au-sandbox svg { color: #4cdeee; }
@@ -123,7 +124,8 @@ svg { flex-shrink: 0; }
 .au-account-select select { color: var(--text); background: var(--raised); border: 0; font-weight: 650; font-size: 13px; max-width: min(300px, 38vw); padding: 1px 9px 1px 0; }
 .au-account-select small { font-size: 10px; color: var(--muted); font-weight: 600; }
 .au-clock { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.au-mobile-brand, .au-mobile-menu { display: none; }
+.au-mobile-brand, .au-mobile-menu, .au-toolbar-options .au-mobile-options-trigger, .au-action-label { display: none; }
+.au-toolbar-actions { display: flex; align-items: center; gap: 10px; }
 .au-main { width: 100%; max-width: 1600px; margin: 0 auto; padding: 30px 30px 38px; min-width: 0; flex: 1; }
 .au-page { display: grid; gap: 22px; min-width: 0; }
 .au-page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
@@ -248,19 +250,7 @@ svg { flex-shrink: 0; }
 @media (max-width: 680px) {
   .au-shell { display: block; }
   .au-sidebar { display: none; }
-  .au-topbar { padding: 10px 14px; min-height: auto; position: relative; gap: 10px; }
-  .au-topbar-context { flex: 1; }
   .au-page-context { display: none; }
-  .au-mobile-brand { display: flex; align-items: center; gap: 7px; color: var(--text); }
-  .au-mobile-brand .au-brand-icon { width: 30px; height: 30px; }
-  .au-mobile-brand .au-wordmark { font-size: 15px; }
-  .au-toolbar { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto auto; }
-  .au-account-select select { max-width: 100%; width: 100%; }
-  .au-account-select label { width: 100%; }
-  .au-mobile-menu { display: block; padding: 5px 12px 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
-  .au-mobile-nav { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0; }
-  .au-mobile-nav a { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--muted); padding: 7px 10px; border-radius: 6px; }
-  .au-mobile-nav a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
   .au-main { padding: 19px 13px 28px; }
   .au-page { gap: 16px; }
   .au-grid-2, .au-grid-3, .au-grid-hero { grid-template-columns: minmax(0,1fr); gap: 12px; }
@@ -277,7 +267,6 @@ svg { flex-shrink: 0; }
   .au-footer { padding: 12px 15px; }
 }
 @media (max-width: 375px) { .au-form-grid { grid-template-columns: minmax(0,1fr); } .au-metric-icon { display: none; } }
-@media (max-width: 680px) { .au-mobile-nav .au-nav-label { display: inline; } }
 
 /* Live radar: current locks are deliberately separate from historical decisions. */
 .au-radar-banner { display:flex; align-items:flex-start; gap:12px; border:1px solid var(--border); background:var(--raised); border-radius:10px; padding:14px; }
@@ -505,4 +494,68 @@ body { accent-color: var(--accent-strong); }
   .au-calendar-week-total { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; min-height: 32px; padding: 5px 8px; gap: 5px; margin-bottom: 5px; }
   .au-calendar-week-total strong { font-size: 12px; }
   .au-calendar-week-total small { text-align: right; }
+}
+
+/* Mobile app shell. All destinations remain one touch away. The footer and
+   final content stay above the fixed dock, including device gesture insets. */
+@media (max-width: 680px), (max-width: 950px) and (max-height: 600px) and (pointer: coarse) {
+  html { scroll-padding-top: calc(68px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+  .au-shell { display: block; }
+  .au-sidebar { display: none; }
+  .au-workspace { --mobile-dock-height: 68px; min-height: 100dvh; padding-bottom: calc(var(--mobile-dock-height) + env(safe-area-inset-bottom, 0px)); }
+  .au-topbar {
+    position: sticky; top: 0; display: grid; grid-template-columns: auto minmax(0, 1fr);
+    min-height: calc(64px + env(safe-area-inset-top, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+    gap: 10px; flex-wrap: nowrap; background: var(--surface);
+  }
+  .au-topbar-context { min-width: 0; }
+  .au-page-context, .au-clock { display: none; }
+  .au-mobile-brand { display: flex; align-items: center; gap: 7px; color: var(--text); min-height: 44px; }
+  .au-mobile-brand .au-brand-icon { width: 34px; height: 34px; }
+  .au-mobile-brand .au-wordmark { display: block; font-size: 12px; letter-spacing: .13em; }
+  .au-toolbar { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; justify-self: end; gap: 7px; max-width: 420px; }
+  .au-topbar .au-account-select { gap: 6px; min-height: 46px; padding: 5px 8px; border-radius: 11px; overflow: hidden; }
+  .au-topbar .au-account-select > svg { display: none; }
+  .au-topbar .au-account-select label { width: 100%; min-width: 0; }
+  .au-topbar .au-account-select small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
+  .au-topbar .au-account-select select { min-width: 0; max-width: 100%; width: 100%; padding: 0; font-size: 16px; text-overflow: ellipsis; }
+  .au-toolbar-options .au-mobile-options-trigger { display: inline-flex; width: 44px; min-height: 44px; border-radius: 11px; }
+  .au-toolbar-options { position: relative; }
+  .au-toolbar-actions {
+    display: none; position: absolute; right: 0; top: calc(100% + 8px); min-width: 176px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 6px; box-shadow: var(--shadow-raised); flex-direction: column; align-items: stretch; gap: 4px;
+  }
+  .au-toolbar-options[data-open="true"] .au-toolbar-actions { display: flex; }
+  .au-toolbar-actions .au-btn { justify-content: flex-start; min-height: 44px; width: 100%; padding: 9px 11px; border-color: transparent; text-align: left; white-space: nowrap; }
+  .au-toolbar-actions .au-action-label { display: inline; }
+  .au-mobile-menu {
+    display: block; position: fixed; inset: auto 0 0; z-index: 24;
+    background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -6px 30px #00000012;
+    padding: 4px max(5px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(5px, env(safe-area-inset-left, 0px));
+  }
+  .au-mobile-nav {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: stretch;
+    min-height: 59px; gap: 0; max-width: 650px; margin: 0 auto;
+  }
+  .au-mobile-nav a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0;
+    min-height: 59px; gap: 3px; border-radius: 9px; padding: 3px 0;
+    color: var(--muted); font-size: 10px; line-height: 1.25; font-weight: 600; text-align: center;
+  }
+  .au-mobile-nav-icon { display: grid; place-items: center; width: min(44px, 100%); height: 31px; border-radius: 10px; }
+  .au-mobile-nav .au-nav-label { display: inline; max-width: 100%; white-space: nowrap; }
+  .au-mobile-nav a[aria-current="page"] { color: var(--accent); font-weight: 750; }
+  .au-mobile-nav a[aria-current="page"] .au-mobile-nav-icon { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent); }
+  .au-mobile-nav a:active { background: var(--raised); }
+  .au-mobile-nav a:focus-visible { outline-offset: -2px; }
+  .au-main { padding-left: max(13px, env(safe-area-inset-left, 0px)); padding-right: max(13px, env(safe-area-inset-right, 0px)); }
+  .au-footer { padding-left: max(15px, env(safe-area-inset-left, 0px)); padding-right: max(15px, env(safe-area-inset-right, 0px)); }
+  .au-signin-brand { padding-top: calc(27px + env(safe-area-inset-top, 0px)); padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
+  .au-signin-main { padding-bottom: calc(25px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 370px) {
+  .au-mobile-brand .au-wordmark { display: none; }
+  .au-mobile-nav a { font-size: 9.5px; }
 }

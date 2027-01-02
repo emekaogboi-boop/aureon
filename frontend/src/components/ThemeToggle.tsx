@@ -30,6 +30,8 @@ export default function ThemeToggle() {
     setDark(!dark);
   }
   return <button type="button" onClick={toggle} className="au-btn au-icon-btn" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
-    {dark ? <Sun size={18} /> : <Moon size={18} />}
+    {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+    <span className="au-action-label">{dark ? "Light mode" : "Dark mode"}</span>
   </button>;
 }
+
