@@ -6,6 +6,7 @@ import { ArrowUpRight, Radio, Settings2 } from "lucide-react";
 import { type TradeJournalRow, fetchBotTelemetry, selectedProfileId, profileQuery, secureFetch } from "@/src/lib/supabase";
 import { markets, strategyKeys, validateMarketRules, type MarketRules } from "@/src/lib/strategy-settings";
 import NewsAndInstrumentsPanel from "@/src/components/NewsAndInstrumentsPanel";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import { Empty, ErrorBanner, PageHeader, Panel, RefreshButton, Tag } from "@/src/components/ui";
 
 const labels={fvg:"Fair value gap",break_retest:"Break & retest",orb:"Opening range breakout",breaker:"Breaker block"};
@@ -41,9 +42,9 @@ export default function CommandCenterPage() {
       <RefreshButton loading={loading} action={refresh}/>
     </>}/>
     <ErrorBanner message={error}/>
-    {rules?<div className="au-grid-2">{markets.map(m=><Panel key={m} title={m}>
+    {rules?<div className="au-grid-2">{markets.map(m=><CollapsiblePanel key={m} title={m} actions={<Tag tone="blue">{strategyKeys.filter(s=>rules[m][s].enabled).length} enabled</Tag>}>
       <dl className="au-detail-list">{strategyKeys.map(s=><div key={s} className="au-detail-row"><dt>{labels[s]}</dt><dd><Tag tone={rules[m][s].enabled?"good":"neutral"}>{rules[m][s].enabled?"Enabled":"Off"}</Tag></dd></div>)}</dl>
-    </Panel>)}</div>:<Panel title="Market rules"><Empty title={loading?"Loading settings":"No saved market rules"} description="Save the account’s execution settings before enabling trading."/><Link href="/settings" className="au-btn">Open execution settings</Link></Panel>}
+    </CollapsiblePanel>)}</div>:<Panel title="Market rules"><Empty title={loading?"Loading settings":"No saved market rules"} description="Save the account’s execution settings before enabling trading."/><Link href="/settings" className="au-btn">Open execution settings</Link></Panel>}
     <NewsAndInstrumentsPanel trades={trades}/>
   </div>;
 }

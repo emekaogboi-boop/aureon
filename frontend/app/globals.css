@@ -124,7 +124,7 @@ svg { flex-shrink: 0; }
 .au-account-select select { color: var(--text); background: var(--raised); border: 0; font-weight: 650; font-size: 13px; max-width: min(300px, 38vw); padding: 1px 9px 1px 0; }
 .au-account-select small { font-size: 10px; color: var(--muted); font-weight: 600; }
 .au-clock { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.au-mobile-brand, .au-mobile-menu, .au-toolbar-options .au-mobile-options-trigger, .au-action-label { display: none; }
+.au-mobile-brand, .au-mobile-account-label, .au-mobile-menu, .au-toolbar-options .au-mobile-options-trigger, .au-action-label { display: none; }
 .au-toolbar-actions { display: flex; align-items: center; gap: 10px; }
 .au-main { width: 100%; max-width: 1600px; margin: 0 auto; padding: 30px 30px 38px; min-width: 0; flex: 1; }
 .au-page { display: grid; gap: 22px; min-width: 0; }
@@ -294,18 +294,18 @@ svg { flex-shrink: 0; }
 .au-journal-filters { display:flex; align-items:end; flex-wrap:wrap; }
 .au-journal-prompts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
 .au-journal-prompts .au-btn { white-space:normal; text-align:left; font-size:12px; }
-.au-journal-response { border:1px solid var(--border); border-radius:12px; padding:18px; display:grid; gap:12px; }
-.au-journal-question { justify-self:end; background:var(--accent-strong); color:var(--accent-on); border-radius:12px 12px 3px 12px; padding:10px 14px; font-weight:600; max-width:100%; overflow-wrap:anywhere; }
+.au-journal-response { display:grid; gap:12px; }
+.au-journal-answer { margin-top:14px; }
 .au-journal-response h3,.au-journal-detail h3 { font-size:16px;font-weight:680; }
 .au-journal-response p,.au-journal-detail p { font-size:13px;line-height:1.6; overflow-wrap:anywhere; }
-.au-journal-ask { display:flex; gap:8px; margin-top:16px; }
+.au-journal-ask { display:flex; gap:8px; }
 .au-journal-ask input { flex:1; min-width:0; }
 .au-journal-send { background:var(--accent-strong)!important;color:var(--accent-on)!important;border-color:var(--accent-strong)!important; }
 .au-journal-outcome { max-width:200px; margin-bottom:12px; }
 .au-journal-detail { margin-top:16px; }
 .au-journal-trace { display:grid; gap:8px; }
 .au-journal-criterion { display:flex; align-items:flex-start; gap:10px; }
-@media(max-width:640px) { .au-journal-context > div:last-child { text-align:left; } .au-journal-response { padding:12px; } .au-journal-prompts .au-btn { width:100%; } }
+@media(max-width:640px) { .au-journal-context > div:last-child { text-align:left; } .au-journal-prompts .au-btn { width:100%; } }
 
 /* Historical research workspace — simulation only, theme-aware. */
 .au-research-hero { display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr);gap:24px;align-items:center;background:linear-gradient(115deg,#101f32,#0c2837);border:1px solid #245163;border-left:3px solid var(--brand-cyan);border-radius:14px;padding:24px;color:#fff; }
@@ -513,13 +513,15 @@ body { accent-color: var(--accent-strong); }
   .au-page-context, .au-clock { display: none; }
   .au-mobile-brand { display: flex; align-items: center; gap: 7px; color: var(--text); min-height: 44px; }
   .au-mobile-brand .au-brand-icon { width: 34px; height: 34px; }
-  .au-mobile-brand .au-wordmark { display: block; font-size: 12px; letter-spacing: .13em; }
-  .au-toolbar { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; justify-self: end; gap: 7px; max-width: 420px; }
-  .au-topbar .au-account-select { gap: 6px; min-height: 46px; padding: 5px 8px; border-radius: 11px; overflow: hidden; }
-  .au-topbar .au-account-select > svg { display: none; }
-  .au-topbar .au-account-select label { width: 100%; min-width: 0; }
-  .au-topbar .au-account-select small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
-  .au-topbar .au-account-select select { min-width: 0; max-width: 100%; width: 100%; padding: 0; font-size: 16px; text-overflow: ellipsis; }
+  .au-toolbar { width: auto; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) 44px; align-items: center; justify-self: end; gap: 8px; max-width: 100%; }
+  .au-topbar .au-account-select { position: relative; min-height: 44px; padding: 0; max-width: min(190px, 55vw); border-radius: 999px; }
+  .au-topbar .au-account-select > svg, .au-topbar .au-account-select small { display: none; }
+  .au-topbar .au-account-select label { display: flex; align-items: center; width: 100%; min-width: 0; min-height: 42px; }
+  .au-topbar .au-account-select select { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; max-width: 100%; opacity: 0; cursor: pointer; font-size: 16px; z-index: 1; }
+  .au-topbar .au-account-select:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .au-mobile-account-label { display: flex; align-items: center; gap: 7px; padding: 0 13px; min-width: 0; font-size: 13px; font-weight: 650; }
+  .au-mobile-account-label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .au-mobile-account-label svg { flex-shrink: 0; }
   .au-toolbar-options .au-mobile-options-trigger { display: inline-flex; width: 44px; min-height: 44px; border-radius: 11px; }
   .au-toolbar-options { position: relative; }
   .au-toolbar-actions {
@@ -556,6 +558,34 @@ body { accent-color: var(--accent-strong); }
   .au-signin-main { padding-bottom: calc(25px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 370px) {
-  .au-mobile-brand .au-wordmark { display: none; }
   .au-mobile-nav a { font-size: 9.5px; }
 }
+
+/* Compact disclosure cards: hide long content, not the heading or status. */
+.au-collapsible { align-self: start; min-width: 0; }
+.au-collapse-inset { border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; background: var(--raised); }
+.au-collapse-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.au-collapse-head h2, .au-collapse-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
+.au-collapse-trigger { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0; text-align: left; font: inherit; color: var(--text); border: 0; background: transparent; border-radius: 6px; cursor: pointer; }
+.au-collapse-trigger:hover .au-collapse-chevron { color: var(--accent); }
+.au-collapse-label { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.au-collapse-label > svg { flex-shrink: 0; color: var(--accent); }
+.au-collapse-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.au-collapse-description { color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: normal; }
+.au-collapse-chevron { color: var(--muted); flex-shrink: 0; transition: transform .15s ease; }
+.au-collapse-trigger[aria-expanded="true"] .au-collapse-chevron { transform: rotate(180deg); }
+.au-collapse-actions { display: flex; align-items: center; flex-shrink: 0; }
+.au-collapse-body { min-width: 0; margin-top: 14px; }
+.au-collapse-body[hidden] { display: none !important; }
+.au-collapse-body > .au-actions:first-child { margin-bottom: 12px; }
+@media (max-width: 680px) {
+  .au-collapse-head { gap: 7px; }
+  .au-collapse-head h2, .au-collapse-head h3 { font-size: 15px; }
+  .au-collapse-label { gap: 7px; }
+  .au-collapse-inset { padding: 10px 12px; }
+  .au-collapse-actions .au-tag { white-space: normal; max-width: 98px; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { .au-collapse-chevron { transition: none; } }
+/* Expanded ledgers scroll within their card so the collapse button stays nearby. */
+.au-record-list { max-height: min(540px, 60dvh); overflow: auto; }
+.au-record-list .au-table th { position: sticky; top: 0; z-index: 1; }

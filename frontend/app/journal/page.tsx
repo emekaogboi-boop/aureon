@@ -6,6 +6,7 @@ import { Activity, BookOpen, TrendingUp, Layers, Target, ChevronDown, MessageSqu
 import { profileQuery, secureFetch, selectedProfileId, type TradeJournalRow } from "@/src/lib/supabase";
 import type { JournalData } from "@/src/lib/journal-types";
 import { answerJournal, explainTrade, summarize } from "@/src/lib/journal-insights.mjs";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultClass, resultTone, strategyName, formatUtc } from "@/src/components/ui";
 
 const suggestions=["Compare all strategies and pairs","Which FVG setups perform best?","Compare FVG sessions","Compare FVG gap sizes","Why did the latest win happen?","Why did the latest loss happen?","Review losses and exit reasons","Summarize my journal"];
@@ -20,6 +21,7 @@ export default function JournalPage() {
   const [selected,setSelected]=useState<string|null>(null);
   const [query,setQuery]=useState("");
   const [question,setQuestion]=useState(suggestions[0]);
+  const [answerOpen,setAnswerOpen]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const seq=useRef(0);
@@ -56,7 +58,7 @@ export default function JournalPage() {
     try {const r=await secureFetch("/api/journal"+profileQuery(profile)+"&archive=1");setArchive({profile,rows:r.rows});}
     catch(e){setArchiveError(e instanceof Error?e.message:"Archive unavailable");}
   };
-  const ask=(q:string)=>{if(q.trim()){setQuestion(q.trim().slice(0,240));setQuery("");}};
+  const ask=(q:string)=>{if(q.trim()){setQuestion(q.trim().slice(0,240));setQuery("");setAnswerOpen(true);}};
   return <div className="au-page">
     <PageHeader title="Trading journal" description="Broker-reconciled performance, trade evidence and setup insights." actions={<>
       <Link className="au-btn" href="/autopsy"><Activity size={16}/>Decision log</Link><RefreshButton action={refresh} loading={loading}/>
@@ -80,21 +82,23 @@ export default function JournalPage() {
       <Metric label="Mean net R" value={totals.meanR===null?"—":signed(totals.meanR)+"R"} tone={resultTone(totals.meanR)} detail={totals.rCount+"/"+totals.closed+" original-risk records"}/>
     </div>
     <Panel className="au-journal-assistant" title="Ask your journal" description="Private, evidence-based analysis of this account. No external AI subscription." icon={<MessageSquare size={19}/>} actions={<Tag tone="blue">Local analysis</Tag>}>
-      <div className="au-journal-prompts">{suggestions.map(q=><button type="button" className={"au-btn"+(question===q?" au-journal-active":"")} key={q} onClick={()=>ask(q)}>{q}</button>)}</div>
-      <div className="au-journal-response" aria-live="polite">
-        <div className="au-journal-question">{question}</div>
-        <h3>{answer.title}</h3>
+      <form className="au-journal-ask" onSubmit={e=>{e.preventDefault();ask(query);}}><input value={query} className="au-input" maxLength={240} onChange={e=>setQuery(e.target.value)} placeholder="Ask about setups, wins, losses or costs…" aria-label="Journal question"/><button className="au-btn au-journal-send" type="submit" disabled={!query.trim()} aria-label="Ask journal"><ArrowUp size={18}/>Ask</button></form>
+      <details className="au-settings-disclosure au-journal-suggestions"><summary>Suggested questions</summary>
+      <div className="au-journal-prompts">{suggestions.map(q=><button type="button" className={"au-btn"+(question===q?" au-journal-active":"")} key={q} onClick={()=>ask(q)}>{q}</button>)}</div></details>
+      <CollapsiblePanel nested className="au-journal-answer" title={question} description={answer.title} open={answerOpen} onOpenChange={setAnswerOpen}>
+        <div className="au-journal-response" aria-live="polite">
         {answer.lines.map((line,i)=><p key={i}>{line}</p>)}
         {answer.groups.length>0&&<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Setup cohort</th><th>Closed</th><th>Win rate</th><th>Net P&L</th><th>Mean R</th><th>Risk evidence</th></tr></thead><tbody>
           {answer.groups.map(g=><tr key={g.name}><td>{g.name}</td><td>{g.closed}</td><td>{g.winRate===null?"—":number(g.winRate,1)+"%"}</td><td className={resultClass(g.net)}>{g.net===null?"—":signed(g.net)+" "+g.currency}</td><td className={resultClass(g.meanR)}>{g.meanR===null?"—":signed(g.meanR)+"R"}</td><td><Tag tone={g.eligible?"good":"neutral"}>{g.rCount}/{g.closed}{g.eligible?" · eligible":""}</Tag></td></tr>)}
         </tbody></table></div>}
-      </div>
-      <form className="au-journal-ask" onSubmit={e=>{e.preventDefault();ask(query);}}><input value={query} className="au-input" maxLength={240} onChange={e=>setQuery(e.target.value)} placeholder="Ask about setups, wins, losses or costs…" aria-label="Journal question"/><button className="au-btn au-journal-send" type="submit" disabled={!query.trim()} aria-label="Ask journal"><ArrowUp size={18}/>Ask</button></form>
+        </div>
+      </CollapsiblePanel>
+
     </Panel>
-    <Panel title="Position history" icon={<BookOpen size={17}/>} description="One row per broker position; partial exits remain open." actions={<Tag tone="blue">{filtered.length} visible</Tag>}>
+    <CollapsiblePanel title="Position history" icon={<BookOpen size={17}/>} description="One row per broker position; partial exits remain open." actions={<Tag tone="blue">{filtered.length} positions</Tag>}>
       <label className="au-field au-journal-outcome">Outcome<select value={outcome} className="au-input" onChange={e=>{setOutcome(e.target.value);setSelected(null);}}>{["ALL","OPEN","CLOSED","WIN","LOSS","FLAT","INCOMPLETE"].map(o=><option key={o} value={o}>{o==="ALL"?"All outcomes":o==="FLAT"?"Breakeven":o[0]+o.slice(1).toLowerCase()}</option>)}</select></label>
       {filtered.length===0?<Empty title={loading?"Loading journal":"No verified positions match"} description="Broker records appear after the isolated demo bridge and journal migration are active. No sample trades are invented."/>:
-      <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Opened UTC</th><th>Instrument</th><th>Strategy</th><th>Status</th><th>Realized net</th><th>Net R</th><th>Evidence</th></tr></thead><tbody>{filtered.map(r=><tr key={r.position_id}>
+      <div className="au-table-wrap au-record-list" role="region" tabIndex={0} aria-label="Position history"><table className="au-table"><thead><tr><th>Opened UTC</th><th>Instrument</th><th>Strategy</th><th>Status</th><th>Realized net</th><th>Net R</th><th>Evidence</th></tr></thead><tbody>{filtered.map(r=><tr key={r.position_id}>
         <td className="au-small au-mono">{formatUtc(r.opened_at_utc)}</td><td><strong>{r.symbol}</strong><div className="au-small au-muted">{r.direction??"Unknown"}</div></td><td>{strategyName(r.strategy_id)}<div className="au-small au-muted">{r.revision}</div></td>
         <td><Tag tone={r.status==="INCOMPLETE"?"bad":r.status==="OPEN"?"blue":resultTone(r.pnl)}>{r.status==="CLOSED"?(Number(r.pnl)>0?"Win":Number(r.pnl)<0?"Loss":"Breakeven"):r.status}</Tag></td>
         <td className={resultClass(r.pnl)}>{signed(r.pnl)} {r.pnl!==null?r.currency:""}</td><td className={resultClass(r.pnl_r)}>{r.pnl_r===null?"—":signed(r.pnl_r)+"R"}</td><td><button className="au-btn" aria-expanded={selected===r.position_id} onClick={()=>setSelected(selected===r.position_id?null:r.position_id)}>Review <ChevronDown size={14}/></button></td>
@@ -105,7 +109,7 @@ export default function JournalPage() {
         {(detail.facts.entry_evidence??[]).map(e=><div key={e.deal_id} className="au-journal-trace"><strong>Recorded entry · Deal {e.deal_id}</strong><p className="au-small au-muted">Filled {number(e.filled_price,5)} · Stop {number(e.stop,5)} · Target {number(e.take_profit,5)}</p>{(e.trace?.criteria??[]).map((c,i)=><div className="au-journal-criterion" key={c.id+i}><Tag tone={c.state==="PASS"?"good":c.state==="BLOCKED"?"bad":"neutral"}>{c.state}</Tag><div><strong>{c.label}</strong><p className="au-small au-muted">{c.detail}</p></div></div>)}</div>)}
         {!!detail.facts.fills?.length&&<><h3>Broker fills {detail.facts.fills_truncated?"(first 100)":""}</h3><div className="au-table-wrap"><table className="au-table"><thead><tr><th>Deal</th><th>Type</th><th>Time UTC</th><th>Lots</th><th>Price</th><th>Reason</th></tr></thead><tbody>{detail.facts.fills.map(f=><tr key={f.deal_id}><td>{f.deal_id}</td><td>{f.entry===0?"Entry":"Exit"}</td><td>{formatUtc(f.time_utc)}</td><td>{number(f.volume,3)}</td><td>{number(f.price,5)}</td><td>{f.reason}</td></tr>)}</tbody></table></div></>}
       </section>}
-    </Panel>
+    </CollapsiblePanel>
     <Panel title="Legacy trade archive" description="Original records retained for reference only. Historical R and partial-close estimates are not used in analysis." actions={<button className="au-btn" onClick={loadArchive} aria-expanded={archive?.profile===profile}>{archive?.profile===profile?"Hide archive":"View archive"}</button>}>
       <ErrorBanner message={archiveError}/>
       {archive?.profile===profile&&(archive.rows.length?<div className="au-table-wrap"><table className="au-table"><thead><tr><th>Opened UTC</th><th>Instrument</th><th>Strategy</th><th>Recorded status</th><th>Legacy P&L</th></tr></thead><tbody>{archive.rows.map(r=><tr key={r.id}><td>{formatUtc(r.opened_at_utc)}</td><td>{r.symbol}</td><td>{strategyName(r.strategy_id)}</td><td>{r.status}</td><td>{signed(r.pnl)}</td></tr>)}</tbody></table></div>:<Empty title="No archived records"/>)}

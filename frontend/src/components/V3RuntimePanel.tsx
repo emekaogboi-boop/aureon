@@ -1,10 +1,11 @@
 "use client";
 import {useEffect,useState} from "react";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import {Panel,Tag,ErrorBanner} from "@/src/components/ui";
 import {profileQuery,secureFetch,type AccountProfile} from "@/src/lib/supabase";
 import AccountSizePlanner from "@/src/components/AccountSizePlanner";
 import MarketRulesEditor from "@/src/components/MarketRulesEditor";
-import {defaultRules,markets,type MarketRules} from "@/src/lib/strategy-settings";
+import {defaultRules,markets,strategyKeys,type MarketRules} from "@/src/lib/strategy-settings";
 import PortfolioMonitorPanel,{defaultPortfolio,type PortfolioSettings,type PortfolioSnapshot} from "@/src/components/PortfolioMonitorPanel";
 type Config={risk_pct:number;daily_loss_pct:number;max_dd_pct:number;max_open_risk_pct:number;dd_mode:string;dd_enabled:boolean;max_spread_points:number;max_crypto_spread_points:number;news_enabled:boolean;news_flatten:boolean;news_pre_minutes:number;news_post_minutes:number;trade_cap:number;cooldown_minutes:number;session_start:string;session_end:string;enabled_symbols:string[];market_rules:MarketRules;broker_mode:string;nasdaq_portfolio?:PortfolioSettings};
 function defaults(p:AccountProfile):Config{const practice=p.category==="PERSONAL_DEMO";return{risk_pct:practice?1:p.risk_pct,daily_loss_pct:practice?10:p.daily_loss_pct,max_dd_pct:practice?10:(p.max_dd_pct||5),max_open_risk_pct:practice?10:3,dd_mode:p.dd_mode,dd_enabled:true,max_spread_points:500,max_crypto_spread_points:5000,news_enabled:true,news_flatten:true,news_pre_minutes:5,news_post_minutes:5,trade_cap:practice?0:2,cooldown_minutes:practice?0:30,session_start:"00:00",session_end:"23:59",enabled_symbols:[],market_rules:defaultRules(),broker_mode:p.category==="PERSONAL_LIVE"?"REAL":"DEMO"};}
@@ -69,12 +70,12 @@ export default function V3RuntimePanel(){
   <section className="au-stack">
     <div className="au-settings-heading"><div><h2>Strategies by market</h2><p className="au-small au-muted">Each market has its own strategy controls.</p></div></div>
     <div className="au-market-grid">
-      {markets.map(m=><Panel key={m} title={marketNames[m]} description={m}>
+      {markets.map(m=><CollapsiblePanel key={m} title={marketNames[m]} description={m==="NASDAQ100"&&showPortfolio?m+" · portfolio monitor only":m} actions={<Tag tone="blue">{strategyKeys.filter(s=>config.market_rules[m][s].enabled).length} rules enabled</Tag>}>
         <div className="au-stack">
         {m==="NASDAQ100"&&showPortfolio&&<PortfolioMonitorPanel profileId={profile.id} revision={runtime?.revision} armed={runtime?.armed===true} snapshot={verify?.verified===true?verify.portfolio:null} value={config.nasdaq_portfolio??defaultPortfolio()} disabled={busy} dirty={dirty} onChange={nasdaq_portfolio=>change({nasdaq_portfolio})} accountRisk={config.risk_pct} dailyCap={config.daily_loss_pct} openCap={config.max_open_risk_pct}/>}
         <MarketRulesEditor market={m} value={config.market_rules} onChange={market_rules=>change({market_rules})} disabled={busy} portfolioShown={m==="NASDAQ100"&&showPortfolio}/>
         </div>
-      </Panel>)}
+      </CollapsiblePanel>)}
     </div>
   </section>
   <section className="au-card au-settings-actions">

@@ -8,6 +8,7 @@ import { heartbeat, releaseEligible as isReleaseEligible, reportedGate } from "@
 import TradeCalendar from "@/src/components/TradeCalendar";
 import LiveSetupRadarPanel from "@/src/components/LiveSetupRadarPanel";
 import { NewsGuardPanel } from "@/src/components/NewsAndInstrumentsPanel";
+import CollapsiblePanel from "@/src/components/CollapsiblePanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultTone, resultClass, strategyName, formatUtc, type Tone } from "@/src/components/ui";
 
 const gateMeta: Record<GateState, { title: string; text: string; tone: Tone }> = {
@@ -114,7 +115,7 @@ export default function ExecutionOverview() {
         </div>}
         {notice && <p role="status" className="au-small" style={{ marginTop: 12, color: "#e6f0ff" }}>{notice}</p>}
       </Panel>
-      <Panel title="Risk snapshot" description="Reported values and stored limits" actions={<Link className="au-btn au-icon-btn" aria-label="View account risk" title="View account risk" href="/settings"><ArrowUpRight size={16} /></Link>}>
+      <CollapsiblePanel title="Risk snapshot" desktopOpen description="Reported values and stored limits" actions={<Link className="au-btn au-icon-btn" aria-label="View account risk" title="View account risk" href="/settings"><ArrowUpRight size={16} /></Link>}>
         <dl className="au-detail-list">
           <div className="au-detail-row"><dt>Open risk · reported</dt><dd>{risk != null ? number(risk) + "%" : "—"}</dd></div>
           <div className="au-detail-row"><dt>Drawdown · reported</dt><dd className={status && status.drawdown_pct > 0 ? "au-negative" : ""}>{status ? number(status.drawdown_pct) + "%" : "—"}</dd></div>
@@ -123,10 +124,10 @@ export default function ExecutionOverview() {
           <div className="au-detail-row"><dt>Enabled market-strategy rules</dt><dd>{configuredRules!==null?configuredRules:controls.length ? controls.filter(c => c.enabled).length + " / " + controls.length : "—"}</dd></div>
         </dl>
         <p className="au-small au-muted" style={{ marginTop: 10 }}>Review the configured limits and broker validation in Accounts & risk.</p>
-      </Panel>
+      </CollapsiblePanel>
     </div>
-    <TradeCalendar profileId={profileId}/>
     <LiveSetupRadarPanel profileId={profileId} />
+    <TradeCalendar profileId={profileId}/>
     <div className="au-grid-hero">
       <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description={tradesSource==="broker_journal" ? "Reconciled broker records · realized P&L including linked costs" : "Legacy archive · not verified for performance analysis"}>
         <details className="au-settings-disclosure"><summary>Show recently recorded trades</summary>
