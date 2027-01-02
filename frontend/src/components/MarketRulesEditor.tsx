@@ -1,24 +1,33 @@
 "use client";
-import {useState} from "react";
-import {markets,strategyKeys,frames, type MarketRules,type Market,type StrategyKey,type Rule} from "@/src/lib/strategy-settings";
-const titles = {NASDAQ100:"NASDAQ",XAUUSD:"Gold",BTCUSD:"Bitcoin",EURUSD:"EUR/USD"};
+import {strategyKeys,frames, type MarketRules,type Market,type StrategyKey,type Rule} from "@/src/lib/strategy-settings";
 const names = {fvg:"Multi-timeframe FVG",break_retest:"Break & Retest",orb:"Opening Range Breakout",breaker:"Breaker Block"};
 const style="au-input";
-export default function MarketRulesEditor({value,onChange,disabled}:{value:MarketRules;onChange:(r:MarketRules)=>void;disabled:boolean}){
-  const [market,setMarket]=useState<Market>("NASDAQ100");
-  const [strategy,setStrategy]=useState<StrategyKey>("fvg");
-  const r=value[market][strategy];
-  const change=(patch:Partial<Rule>)=>onChange({...value,[market]:{...value[market],[strategy]:{...r,...patch}}});
+export default function MarketRulesEditor({market,value,onChange,disabled,portfolioShown=false}:{market:Market;value:MarketRules;onChange:(r:MarketRules)=>void;disabled:boolean;portfolioShown?:boolean}){
+  const primary:StrategyKey[]=market==="NASDAQ100"?(portfolioShown?[]:["orb","fvg","break_retest"]):["fvg","break_retest"];
+  const other=strategyKeys.filter(s=>!primary.includes(s));
+  const enabled=other.filter(s=>value[market][s].enabled);
+  const render=(s:StrategyKey)=><StrategyRow key={s} market={market} strategy={s} r={value[market][s]} change={patch=>onChange({...value,[market]:{...value[market],[s]:{...value[market][s],...patch}}})}/>;
+  return <fieldset disabled={disabled} className="au-settings-strategies">
+    {primary.map(render)}
+    <details className="au-settings-disclosure">
+      <summary>{portfolioShown?"Existing Nasdaq execution strategies":"Other saved strategies"}{enabled.length>0?" · "+enabled.map(s=>names[s]).join(", ")+" enabled":" · all off"}</summary>
+      <div className="au-settings-strategies">{other.map(render)}</div>
+    </details>
+  </fieldset>;
+}
+function StrategyRow({market,strategy,r,change}:{market:Market;strategy:StrategyKey;r:Rule;change:(patch:Partial<Rule>)=>void}){
   function num(label:string,key:keyof Rule,min:number,max:number,step:number=1){
     return <label className="text-xs font-semibold" key={key}>{label}<input className={style} type="number" min={min} max={max} step={step} value={r[key] as number} onChange={e=>change({[key]:e.target.valueAsNumber})}/></label>;
   }
   function time(label:string,key:keyof Rule){return <label className="text-xs font-semibold" key={key}>{label}<input className={style} type="time" value={r[key] as string} onChange={e=>change({[key]:e.target.value})}/></label>;}
   function check(label:string,key:keyof Rule,lock=false){return <label key={key} className="flex gap-2 items-center text-xs"><input type="checkbox" disabled={lock} checked={Boolean(r[key])} onChange={e=>change({[key]:e.target.checked})}/>{label}</label>;}
-  return <fieldset disabled={disabled} className="au-market-rules rounded-lg border p-3 space-y-3">
-    <legend className="text-sm font-bold px-1">Instrument &amp; strategy configuration</legend>
-    <div className="flex flex-wrap gap-2">{markets.map(m=><button type="button" key={m} onClick={()=>setMarket(m)} className={m===market?"rounded-md bg-blue-700 text-white px-3 py-2 text-xs":"rounded-md border border-slate-300 px-3 py-2 text-xs"}>{titles[m]}</button>)}</div>
-    <div className="grid grid-cols-2 gap-2">{strategyKeys.map(s=><button type="button" key={s} onClick={()=>setStrategy(s)} className={s===strategy?"rounded-md bg-slate-800 text-white p-2 text-xs":"rounded-md border border-slate-300 p-2 text-xs"}>{names[s]} · {value[market][s].enabled?"ON":"OFF"}</button>)}</div>
-    {check("Enable strategy for this instrument","enabled")}
+  return <div className="au-setting-strategy">
+    <div className="au-setting-strategy-top"><div><strong>{names[strategy]}</strong><span className="au-muted au-small">{r.enabled?"Enabled":"Off"}</span></div>
+      <label className="au-switch"><input type="checkbox" role="switch" aria-label={`${market} ${names[strategy]}`} checked={r.enabled} onChange={e=>change({enabled:e.target.checked})}/><span aria-hidden="true"/></label>
+    </div>
+    <details className="au-strategy-details">
+      <summary>Strategy settings</summary>
+      <div className="au-stack au-strategy-fields">
     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
       {time("Session start (UTC)","session_start")}{time("Session end (UTC)","session_end")}
       <label className="text-xs font-semibold">Profit target method<select value={r.target_mode} onChange={e=>change({target_mode:e.target.value as Rule["target_mode"]})} className={style}><option value="FIXED_R">Fixed R multiple</option><option value="STRUCTURE">Nearest confirmed swing</option></select></label>{r.target_mode==="FIXED_R"?num("Take-profit (R)","rr",.5,10,.1):num("Minimum structural target (R)","min_structure_rr",.1,10,.1)}{num("Stop buffer (ATR multiple)","atr_buffer",0,2,.05)}
@@ -41,5 +50,7 @@ export default function MarketRulesEditor({value,onChange,disabled}:{value:Marke
       {check("Partial close","partial")}{num("Partial trigger (R)","partial_at_r",.1,10,.1)}{num("Partial close (%)","partial_pct",1,99)}
       </div>
     </details>
-  </fieldset>;
+      </div>
+    </details>
+  </div>;
 }

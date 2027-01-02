@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Wallet, ChartNoAxesCombined, TrendingUp, Layers, ShieldCheck, Power, AlertOctagon, ArrowUpRight, Clock3, Lock } from "lucide-react";
 import { type AccountProfile, type BotStatusRow, type GateState, type StrategyControlRow, type TradeJournalRow, selectedProfileId, secureFetch, fetchBotTelemetry, triggerEmergencyStop, updateMasterAlgoEnabled } from "@/src/lib/supabase";
 import { heartbeat, releaseEligible as isReleaseEligible, reportedGate } from "@/src/lib/workspace-state.mjs";
+import TradeCalendar from "@/src/components/TradeCalendar";
 import LiveSetupRadarPanel from "@/src/components/LiveSetupRadarPanel";
 import { NewsGuardPanel } from "@/src/components/NewsAndInstrumentsPanel";
 import { Empty, ErrorBanner, Metric, PageHeader, Panel, RefreshButton, Tag, number, signed, resultTone, resultClass, strategyName, formatUtc, type Tone } from "@/src/components/ui";
@@ -125,12 +126,15 @@ export default function ExecutionOverview() {
       </Panel>
     </div>
     <LiveSetupRadarPanel profileId={profileId} />
+    <TradeCalendar profileId={profileId}/>
     <div className="au-grid-hero">
       <Panel title="Recent trade records" actions={<Link href="/journal" className="au-btn">View journal <ArrowUpRight size={14} /></Link>} description={tradesSource==="broker_journal" ? "Reconciled broker records · realized P&L including linked costs" : "Legacy archive · not verified for performance analysis"}>
+        <details className="au-settings-disclosure"><summary>Show recently recorded trades</summary>
         {!recent.length ? <Empty title={loading ? "Loading trades" : "No recent trades"} description={error ? "Trade history could not be loaded." : "Executed positions appear after the bridge records them."} /> :
           <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Instrument</th><th>Strategy</th><th>Status</th><th className="au-numeric">Recorded P&L</th></tr></thead><tbody>
             {recent.map(t => <tr key={t.id}><td><strong>{t.symbol}</strong><div className="au-muted au-small">{t.direction}</div></td><td>{strategyName(t.strategy_id)}</td><td><Tag tone={t.status === "OPEN" ? "blue" : "neutral"}>{t.status === "OPEN" ? "Open" : "Closed"}</Tag></td><td className={"au-numeric " + resultClass(t.pnl)}>{signed(t.pnl)}</td></tr>)}
           </tbody></table></div>}
+        </details>
       </Panel>
       <NewsGuardPanel profileId={profileId} />
     </div>

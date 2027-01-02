@@ -17,20 +17,20 @@ type PreviewRules = {
 
 // Deliberately a separate component with no runtime command or account-binding
 // access. Planning amounts cannot override equity or a protected DD reference.
-export default function AccountSizePlanner({ profileId, config }: {
-  profileId: string; config: PreviewRules;
+export default function AccountSizePlanner({ profileId, config, plannedSize }: {
+  profileId: string; config: PreviewRules; plannedSize?: number | null;
 }) {
   const [amount, setAmount] = useState("");
   const storageKey = accountSizeStorageKey(profileId);
 
   useEffect(() => {
-    let saved = "";
+    let saved = plannedSize != null ? String(plannedSize) : "";
     try {
       const value = storageKey ? window.localStorage.getItem(storageKey) : null;
       if (value !== null && parsePlanningSize(value) !== null) saved = value;
     } catch { /* storage may be unavailable; in-session editing still works */ }
     setAmount(saved);
-  }, [storageKey]);
+  }, [storageKey,plannedSize]);
 
   function update(value: string) {
     setAmount(value);

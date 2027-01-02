@@ -45,6 +45,6 @@ test("planner is isolated from execution commands and binding mutations", () => 
   assert.match(c,/localStorage/);
   assert.match(c,/Preview only/);
   assert.doesNotMatch(c,/secureFetch|\/api\/|broker_mode|initial_balance/);
-  assert.match(integration,/<AccountSizePlanner key=\{profile\.id\} profileId=\{profile\.id\} config=\{config\}\/>/);
+  assert.match(integration,/<AccountSizePlanner key=\{profile\.id\} profileId=\{profile\.id\} config=\{config\} plannedSize=\{profile\.planned_account_size\}\/>/);
   assert.match(integration,/config:action==="save"\?config:null/);
 });

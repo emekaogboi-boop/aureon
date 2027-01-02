@@ -1,3 +1,5 @@
+import {monthBounds} from "./trade-calendar.mjs";
+import {parseRegistration} from "./account-onboarding.mjs";
 import {validateRuntime} from "./runtime-v3-validation.mjs";
 import { radarFresh } from "./workspace-state.mjs";
 // Server-route-only helpers. Never import this module from a client component.
@@ -90,11 +92,12 @@ export async function session(req) {
 export async function accounts(ctx) {
   const query = { select: publicAccountFields, owner_id: "eq." + ctx.user.id, order: "id.asc" };
   let rows;
-  try { rows = await db(ctx.token, "aureon_accounts", {...query, select: publicAccountFields + ",risk_config_revision"}); }
+  try { rows = await db(ctx.token, "aureon_accounts", {...query, select: publicAccountFields + ",risk_config_revision,planned_account_size"}); }
   catch (e) {
     if (!(e instanceof ApiError) || e.status !== 503) throw e;
     // Existing deployments remain readable before the risk migration. Editing requires a real revision.
-    rows = await db(ctx.token, "aureon_accounts", query);
+    try { rows = await db(ctx.token, "aureon_accounts", {...query, select:publicAccountFields+",risk_config_revision"}); }
+    catch (fallback) { if (!(fallback instanceof ApiError) || fallback.status!==503) throw fallback; rows = await db(ctx.token,"aureon_accounts",query); }
   }
   if (rows.some(row => row.owner_id !== ctx.user.id || !profilePattern.test(row.id))) throw new ApiError(503, "Invalid account response");
   return rows.map(({ owner_id: _owner, ...row }) => row);
@@ -174,15 +177,30 @@ export function profilesGET(req) {
     const verify = active ? await state(ctx, active, "VERIFICATION") : null;
     const controls = active ? await scoped(ctx, active, "aureon_strategy_controls", { select: "*", order: "strategy_id.asc" }) : [];
     const commands = active ? await scoped(ctx, active, "aureon_account_commands", { select: "profile_id,algo_enabled" }) : [];
-    return json({ profiles, active_profile_id: active?.id ?? null, verify: verify?.payload ?? null, controls,
+    return json({ profiles, onboarding_available: profiles.some(p=>Object.hasOwn(p,"planned_account_size")), active_profile_id: active?.id ?? null, verify: verify?.payload ?? null, controls,
       paused: commands.length === 1 && commands[0].algo_enabled === false });
   });
 }
 export function profilesPOST(req) {
   return handle(async () => {
     sameOrigin(req);
-    await session(req);
-    throw new ApiError(403, "Identity is administrator-managed; changing the viewed account never changes an MT5 binding");
+    const ctx=await session(req);
+    const input=await body(req);
+    if(input.action!=="create") throw new ApiError(403,"Existing account identities cannot be edited");
+    const registration=parseRegistration(input);
+    if(!registration)throw new ApiError(400,"Enter a valid account name, type, MT5 login, exact server and account size.");
+    const profiles=await accounts(ctx);
+    if(!profiles.length)throw new ApiError(403,"An authorized workspace is required");
+    if(!profiles.some(p=>Object.hasOwn(p,"planned_account_size")))throw new ApiError(409,"Account registration database upgrade is not installed");
+    if(profiles.some(p=>String(p.mt5_login)===String(registration.p_mt5_login)&&p.mt5_server.toLowerCase()===registration.p_mt5_server.toLowerCase()))
+      throw new ApiError(409,"This MT5 account is already registered");
+    const result=await sb("/rest/v1/rpc/aureon_register_account",ctx.token,{method:"POST",body:JSON.stringify(registration)});
+    const id=typeof result==="string"?result:result?.id;
+    if(typeof id!=="string"||!profilePattern.test(id))throw new ApiError(503,"No confirmed account registration");
+    const profile=await requireProfile(ctx,id);
+    if(profile.entry_release_enabled!==false||String(profile.mt5_login)!==String(registration.p_mt5_login)||profile.mt5_server!==registration.p_mt5_server||profile.category!==registration.p_category)
+      throw new ApiError(503,"Account registration identity could not be verified");
+    return json({profile},201);
   });
 }
 async function runtimeRow(ctx,profile) {
@@ -347,6 +365,29 @@ export function journalGET(req) {
     if (params.get("archive")==="1") {
       const rows=await scoped(ctx,profile,"trades",{select:"*",order:"opened_at_utc.desc",limit:"100"});
       return json({rows,source:"legacy_archive"});
+    }
+    const month=params.get("month");
+    if(month!==null){
+      const bounds=monthBounds(month);
+      if(!bounds||Date.parse(bounds.start)>Date.now())throw new ApiError(400,"Choose a valid current or past month");
+      if(profile.category!=="PERSONAL_DEMO"){
+        const runtime=await runtimeRow(ctx,profile).catch(()=>null);
+        if(!runtime||!validateRuntime(runtime.config))return json({account:profile,rows:[],sync:null,month,truncated:false,complete:false});
+      }
+      const [raw,syncRows]=await Promise.all([
+        scoped(ctx,profile,"aureon_journal_positions",{select:"*",status:"eq.CLOSED",and:"(closed_at_utc.gte."+bounds.start+",closed_at_utc.lt."+bounds.end+")",order:"closed_at_utc.asc,position_id.asc",limit:"501"}),
+        scoped(ctx,profile,"aureon_journal_sync",{select:"*",limit:"2"})
+      ]);
+      const rows=journalIdentity(raw,profile);
+      const sync=journalIdentity(syncRows,profile)[0]??null;
+      if(syncRows.length>1)throw new ApiError(503,"Invalid journal sync state");
+      const truncated=rows.length>500;
+      const from=Date.parse(sync?.history_from_utc),through=Date.parse(sync?.history_through_utc);
+      const end=Math.min(Date.parse(bounds.end),Date.now());
+      const complete=Boolean(sync&&sync.status==="SYNCED"&&sync.incomplete===0&&sync.pending===0&&
+        Number.isFinite(from)&&from<=Date.parse(bounds.start)&&through>=end-360000&&fresh(sync.history_through_utc,360)&&!truncated&&
+        rows.every(r=>r.status==="CLOSED"&&r.pnl!==null&&Number.isFinite(Number(r.pnl))&&r.currency===sync.currency));
+      return json({account:profile,rows:rows.slice(0,500),sync,month,truncated,complete});
     }
     const days = Number(params.get("days") ?? "30");
     if (![7,30,90].includes(days)) throw new ApiError(400,"Choose 7, 30 or 90 days");

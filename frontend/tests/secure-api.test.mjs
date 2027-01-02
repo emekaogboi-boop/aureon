@@ -243,3 +243,30 @@ test("V3 profile rejects competing legacy strategy and risk edits before writing
   assert.equal((await commandPATCH(request("/api","PATCH",{profile_id:"demo-a",action:"strategy",strategy_id:"STRAT_01_LIQUIDITY_CHOCH_FVG",enabled:true}))).status,409);
   assert.equal(calls.filter(c=>c.options.method==="PATCH"||c.u.pathname.includes("/rpc/")).length,0);
 });
+
+test("new registration remains unavailable until the database upgrade exists",async()=>{
+  const calls=mock();
+  const input={action:"create",label:"Firm 125k",category:"PROP_EVALUATION",mt5_login:456,mt5_server:"Firm-Demo",planned_account_size:125000};
+  assert.equal((await profilesPOST(request("/api","POST",input))).status,409);
+  assert.equal(calls.some(c=>c.u.pathname.includes("/rpc/")),false);
+});
+
+test("registration cannot accept an owner, runtime config, or execution release",async()=>{
+  const calls=mock({accounts:[{...profile,planned_account_size:null}]});
+  const input={action:"create",label:"Firm",category:"PROP_FUNDED",mt5_login:456,mt5_server:"Firm-Demo",planned_account_size:10000,entry_release_enabled:true};
+  assert.equal((await profilesPOST(request("/api","POST",input))).status,400);
+  assert.equal(calls.some(c=>c.u.pathname.includes("/rpc/")),false);
+});
+
+test("month calendar scopes closed positions to UTC month boundaries",async()=>{
+  const calls=mock();
+  const result=await journalGET(request("/api/journal?profile_id=demo-a&month=2026-12"));
+  assert.equal(result.status,200);
+  const body=await result.json();
+  assert.equal(body.month,"2026-12");
+  assert.equal(body.complete,false);
+  const query=calls.find(c=>c.u.pathname.endsWith("aureon_journal_positions")).u.searchParams;
+  assert.equal(query.get("status"),"eq.CLOSED");
+  assert.equal(query.get("profile_id"),"eq.demo-a");
+  assert.equal(query.get("and"),"(closed_at_utc.gte.2026-12-01T00:00:00.000Z,closed_at_utc.lt.2027-01-01T00:00:00.000Z)");
+});
